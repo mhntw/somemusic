@@ -870,6 +870,7 @@ const {
   search,
   gotoPage,
   resetToHome,
+  cancelSearch,
 } = useSearch({
 
   keyword,
@@ -938,6 +939,47 @@ function searchSinger(track) {
   keyword.value = singer
   void search()
 }
+
+// 专辑视图：复用搜索结果页展示某张专辑的曲目，空字符串表示当前不在专辑视图
+const albumView = ref('')
+
+// 点击专辑名查看专辑曲目。网易云可以直接取详情；
+// 酷我专辑接口需要额外 token，暂时退回按专辑名搜索。
+async function openAlbum(track) {
+  const albumName = track?.albumName || ''
+  const albumId = String(track?.albumId || '')
+  // 网易云缺失专辑 id 时会写成 "0"，同样按没有 id 处理
+  if (track?.source !== 'wy' || !albumId || albumId === '0') {
+    if (!albumName) return
+    keyword.value = albumName
+    void search()
+    return
+  }
+  // 先取消在途的搜索与翻页，避免它们回来后覆盖专辑曲目、留下错误的来源标注
+  cancelSearch()
+  error.value = ''
+  try {
+    const list = await invoke('album_songs', { albumId })
+    if (!list.length) {
+      error.value = '这张专辑暂时取不到曲目'
+      return
+    }
+    tracks.value = list
+    searched.value = true
+    searchPage.value = 0
+    hasMore.value = false
+    albumView.value = albumName || '专辑'
+    platformLabel.value = `专辑 · ${albumName || ''}`
+    document.querySelector('.content .results')?.scrollTo({ top: 0 })
+  } catch (e) {
+    error.value = friendlyError(e, '打开专辑失败')
+  }
+}
+
+// 任何一次新搜索都把页面从专辑视图切回搜索结果
+watch(loading, value => {
+  if (value) albumView.value = ''
+})
 
 // macOS 菜单栏歌词：只显示当前这一行；暂停时 currentLyricLine 不变，标题会停在暂停的那一句
 let trayTitle = ''
@@ -1104,6 +1146,15 @@ function ctxToggleFavorite() {
   const track = ctxMenu.value?.track
   closeCtxMenu()
   if (track) toggleFavorite(track)
+}
+
+// 按歌名重新搜索：看到翻唱或某个版本时，用它找同名其他版本
+function ctxSearch() {
+  const name = ctxMenu.value?.track?.name || ''
+  closeCtxMenu()
+  if (!name) return
+  keyword.value = name
+  void search()
 }
 function ctxDownload() {
   const track = ctxMenu.value?.track
@@ -1428,15 +1479,17 @@ onMounted(async () => {
               :summary="'共 ' + tracks.length + ' 首' + (platformLabel ? ' · 结果来自 ' + platformLabel : '')"
               show-source-tag
               singer-link
+              album-link
               @play="playTrack"
               @menu="openCtxMenu"
               @singer="searchSinger"
+              @album="openAlbum"
             >
               <template #actions>
                 <button type="button" class="lx-btn" @click="play(0, tracks)">播放全部</button>
               </template>
             </SongList>
-            <div class="search-pager">
+            <div v-if="!albumView" class="search-pager">
               <div class="pager-actions">
                 <button type="button" class="lx-text-btn" :disabled="searchPage === 0 || loadingMore" @click="gotoPage(searchPage - 1)">上一页</button>
                 <span class="pager-page">第 {{ searchPage + 1 }} 页</span>
@@ -1461,9 +1514,11 @@ onMounted(async () => {
                     :current="current"
                     :summary="'共 ' + tempList.length + ' 首'"
                     singer-link
+                    album-link
                     @play="playTrack"
                     @menu="openCtxMenu"
                     @singer="searchSinger"
+                    @album="openAlbum"
                   >
                     <template #actions>
                       <button type="button" class="lx-btn" @click="play(0, tempList)">播放全部</button>
@@ -1485,9 +1540,11 @@ onMounted(async () => {
                     :current="current"
                     :summary="'共 ' + favorites.length + ' 首'"
                     singer-link
+                    album-link
                     @play="playTrack"
                     @menu="openCtxMenu"
                     @singer="searchSinger"
+                    @album="openAlbum"
                   >
                     <template #actions>
                       <button type="button" class="lx-btn" @click="play(0, favorites)">播放全部</button>
@@ -1729,6 +1786,7 @@ onMounted(async () => {
         @click="ctxPlayNext"
       >下一首播放</button>
       <button type="button" @click="ctxToggleFavorite">{{ isFavorite(ctxMenu.track) ? '取消喜欢' : '喜欢' }}</button>
+      <button type="button" @click="ctxSearch">搜索这首歌</button>
       <button v-if="ctxMenu.track.source === 'local'" type="button" @click="ctxRemoveLocal">从本地列表移除</button>
       <button
         v-if="!IS_ANDROID && downloadStateOf(ctxMenu.track) !== 'hidden'"

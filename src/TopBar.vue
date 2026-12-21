@@ -58,7 +58,7 @@ defineExpose({ focus })
         ref="inputEl"
         v-model="keyword"
         type="search"
-        placeholder="搜索歌曲、歌手，例如：周杰伦"
+        placeholder="搜索歌曲、歌手、歌词"
         aria-label="搜索歌曲"
         @focus="emit('focus')"
       />

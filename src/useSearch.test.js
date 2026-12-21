@@ -189,3 +189,300 @@ test('合并：酷我为主、网易云补充，同歌去重', async () => {
   )
   assert.equal(platformLabel.value, '酷我 / 网易云')
 })
+
+test('歌词：歌名搜不到时按歌词兜底，并标注来源', async () => {
+  const { tracks, platformLabel, search } = setup(
+    async (command, args) => {
+      if (command !== 'search_wy' || !args.lyric) return []
+      return [
+        { ...song('山丘', '李宗盛', '06:19', 'wy'), snippet: '越过山丘 虽然已白了头' },
+      ]
+    },
+    '越过山丘 虽然已白了头',
+  )
+  await search()
+  assert.deepEqual(
+    tracks.value.map(item => item.name),
+    ['山丘'],
+  )
+  assert.equal(tracks.value[0].snippet, '越过山丘 虽然已白了头')
+  assert.equal(platformLabel.value, '网易云（按歌词匹配）')
+})
+
+test('歌词：关键词太短时不触发歌词搜索', async () => {
+  let lyricCalls = 0
+  const { tracks, search } = setup(async (command, args) => {
+    if (args && args.lyric) lyricCalls += 1
+    return []
+  }, '晴天')
+  await search()
+  assert.equal(lyricCalls, 0)
+  assert.deepEqual(tracks.value, [])
+})
+
+test('歌词：整句歌词即使普通搜索有结果，也采用歌词匹配', async () => {
+  const { tracks, platformLabel, search } = setup(
+    async (command, args) => {
+      if (args && args.lyric) {
+        return [
+          { ...song('山丘', '李宗盛', '06:19', 'wy'), snippet: '越过山丘 虽然已白了头' },
+        ]
+      }
+      // 酷我会把「越过山丘」拆出「山丘」并返回同名歌，导致普通搜索非空
+      if (command === 'search_music') return [song('山丘', '李宗盛')]
+      return []
+    },
+    '越过山丘 虽然已白了头',
+  )
+  await search()
+  assert.deepEqual(
+    tracks.value.map(item => item.name),
+    ['山丘'],
+  )
+  assert.equal(platformLabel.value, '网易云（按歌词匹配）')
+})
+
+test('歌词：过滤 Live/翻唱版本并按原曲合并', async () => {
+  const lyricLine = '越过山丘 虽然已白了头'
+  const { tracks, search } = setup(
+    async (command, args) => {
+      if (!args || !args.lyric) return []
+      return [
+        { ...song('山丘 (Live)', '李宗盛', '06:20', 'wy'), snippet: lyricLine },
+        { ...song('山丘', '李宗盛', '06:19', 'wy'), snippet: lyricLine },
+        { ...song('山丘 （Cover 李宗盛）', '张三', '04:00', 'wy'), snippet: lyricLine },
+        { ...song('山丘 (Live)', '李宗盛', '06:21', 'wy'), snippet: lyricLine },
+      ]
+    },
+    lyricLine,
+  )
+  await search()
+  assert.deepEqual(
+    tracks.value.map(item => item.name),
+    ['山丘'],
+  )
+})
+
+test('歌词：首条片段不覆盖、靠后结果覆盖时仍采用歌词匹配', async () => {
+  const { tracks, platformLabel, search } = setup(
+    async (command, args) => {
+      if (args && args.lyric) {
+        // 真实接口排序：第一首只是「轻轻的看你」，目标歌在后面
+        return [
+          { ...song('一声叹息', '任灿', '05:16', 'wy'), snippet: '轻轻的看你' },
+          { ...song('家(I)', '罗大佑', '05:06', 'wy'), snippet: '轻轻地爱你 轻轻地爱你' },
+        ]
+      }
+      // 普通搜索只能搜到同名翻唱
+      if (command === 'search_music') return [song('轻轻的爱你', '陈海鑫', '01:58', 'kw')]
+      return []
+    },
+    '轻轻的爱你轻轻的爱你',
+  )
+  await search()
+  assert.deepEqual(
+    tracks.value.map(item => item.name),
+    ['家(I)'],
+  )
+  assert.equal(platformLabel.value, '网易云（按歌词匹配）')
+})
+
+test('歌词：按片段贴合度排序，并剔除模糊带出的无关歌曲', async () => {
+  const { tracks, search } = setup(
+    async (command, args) => {
+      if (args && args.lyric) {
+        return [
+          { ...song('一声叹息', '任灿', '05:16', 'wy'), snippet: '轻轻的看你' },
+          { ...song('家(I)', '罗大佑', '05:06', 'wy'), snippet: '轻轻地爱你 轻轻地爱你' },
+          { ...song('家', '侯德健', '06:20', 'wy'), snippet: '轻轻地爱你 轻轻地爱你' },
+          { ...song('家I (宜花东鹿现场录音版)', '罗大佑', '04:58', 'wy'), snippet: '轻轻地爱你 轻轻地爱你' },
+          { ...song('翠花', 'DP龙猪', '02:50', 'wy'), snippet: '你轻轻的来' },
+          { ...song('轻轻 (Original)', '陳嫺靜', '03:32', 'wy'), snippet: '轻轻的轻轻的亲亲我' },
+          { ...song('轻轻的说声爱你', '巫启贤', '03:56', 'wy'), snippet: '轻轻的说声爱你' },
+        ]
+      }
+      if (command === 'search_music') return [song('轻轻的爱你', '陈海鑫', '01:58', 'kw')]
+      return []
+    },
+    '轻轻的爱你轻轻的爱你',
+  )
+  await search()
+  assert.deepEqual(
+    tracks.value.map(item => item.name),
+    ['家(I)', '家', '家I (宜花东鹿现场录音版)'],
+  )
+})
+
+test('歌词：所有结果都不够贴合时保留原样，不返回空列表', async () => {
+  const { tracks, search } = setup(
+    async (command, args) => {
+      if (args && args.lyric) {
+        return [{ ...song('山丘', '李宗盛', '06:19', 'wy'), snippet: '完全无关的歌词' }]
+      }
+      return []
+    },
+    '越过山丘 虽然已白了头',
+  )
+  await search()
+  assert.deepEqual(
+    tracks.value.map(item => item.name),
+    ['山丘'],
+  )
+})
+
+test('歌词：4 字歌名不发起歌词请求', async () => {
+  let lyricCalls = 0
+  const { tracks, search } = setup(async (command, args) => {
+    if (args && args.lyric) lyricCalls += 1
+    if (command === 'search_music') return [song('富士山下', '陈奕迅')]
+    return []
+  }, '富士山下')
+  await search()
+  assert.equal(lyricCalls, 0)
+  assert.deepEqual(
+    tracks.value.map(item => item.name),
+    ['富士山下'],
+  )
+})
+
+test('歌词：去标点后达到 5 字才发起一次歌词请求', async () => {
+  let lyricCalls = 0
+  const { search } = setup(
+    async (command, args) => {
+      if (args && args.lyric) {
+        lyricCalls += 1
+        return [{ ...song('突然好想你', '五月天', '04:22', 'wy'), snippet: '突然好想你' }]
+      }
+      return []
+    },
+    '突然，好想你',
+  )
+  await search()
+  assert.equal(lyricCalls, 1)
+})
+
+test('歌词：5 字歌词重复关键词再查，并能采用歌词结果', async () => {
+  const keywords = []
+  const { tracks, platformLabel, search } = setup(
+    async (command, args) => {
+      if (args && args.lyric) {
+        keywords.push(args.keyword)
+        return [
+          { ...song('家(I)', '罗大佑', '05:06', 'wy'), snippet: '轻轻地爱你 轻轻地爱你' },
+          { ...song('家', '侯德健', '06:20', 'wy'), snippet: '轻轻地爱你 轻轻地爱你' },
+          { ...song('轻轻 (Original)', '陳嫺靜', '03:32', 'wy'), snippet: '轻轻的轻轻的亲亲我' },
+        ]
+      }
+      if (command === 'search_music') return [song('轻轻的爱你', '陈海鑫', '01:58', 'kw')]
+      return []
+    },
+    '轻轻的爱你',
+  )
+  await search()
+  assert.deepEqual(keywords, ['轻轻的爱你轻轻的爱你'])
+  assert.deepEqual(
+    tracks.value.map(item => item.name),
+    ['家(I)', '家'],
+  )
+  assert.equal(platformLabel.value, '网易云（按歌词匹配）')
+})
+
+test('歌词：命中后补搜酷我，合并影视原声版本', async () => {
+  const lyricLine = '轻轻的爱你轻轻的爱你'
+  const { tracks, platformLabel, search } = setup(
+    async (command, args) => {
+      if (args && args.lyric) {
+        return [
+          {
+            ...song('家(I)', '罗大佑', '05:06', 'wy'),
+            snippet: '轻轻地爱你 轻轻地爱你',
+            coverType: 1,
+            tags: ['电影《女朋友·男朋友》片尾曲'],
+          },
+        ]
+      }
+      // 酷我补搜：按「家(I)」的主歌名「家I」找回 OST 版本
+      if (command === 'search_music' && args.keyword === '家I') {
+        return [
+          { ...song('家I (合唱版)', '梁冠华&蒋欣', '04:10', 'kw'), tags: ['《多喜一家人》电视剧片尾曲'] },
+          { ...song('家I (独唱版)', '張亦江', '04:12', 'kw'), tags: ['《多喜一家人》电视剧插曲'] },
+          // 同名不同曲、没有原声标注的配乐不该混进来
+          song('家I', 'Falcom Sound Team jdk', '02:10', 'kw'),
+        ]
+      }
+      return []
+    },
+    lyricLine,
+  )
+  await search()
+  assert.deepEqual(
+    tracks.value.map(item => item.name),
+    ['家(I)', '家I (合唱版)', '家I (独唱版)'],
+  )
+  assert.equal(platformLabel.value, '网易云 / 酷我（按歌词匹配）')
+})
+
+test('合并：同曲去重时保留网易云的原唱标记', async () => {
+  const { tracks, search } = setup(
+    async (command, { page }) => {
+      if (page !== 0) return []
+      if (command === 'search_music') return [song('漂洋过海来看你', '娃娃', '04:20', 'kw')]
+      if (command === 'search_wy') {
+        return [{ ...song('漂洋过海来看你', '娃娃', '04:20', 'wy'), coverType: 1 }]
+      }
+      return []
+    },
+    '漂洋过海来看你',
+  )
+  await search()
+  assert.equal(tracks.value.length, 1)
+  assert.equal(tracks.value[0].source, 'kw')
+  assert.equal(tracks.value[0].coverType, 1)
+})
+
+test('歌词：关键词是歌名且有原唱版本时，保留歌名搜索结果', async () => {
+  const { tracks, platformLabel, search } = setup(
+    async (command, args) => {
+      if (args && args.lyric) {
+        return [
+          { ...song('太过遥远', '野童', '04:00', 'wy'), snippet: '漂洋过海来看你太难' },
+          { ...song('漂洋过海来看你', '任贤齐/黄龄', '04:30', 'wy'), coverType: 2, snippet: '漂洋过海来看你' },
+        ]
+      }
+      if (command === 'search_music') return [song('漂洋过海来看你', '娃娃', '04:20', 'kw')]
+      if (command === 'search_wy') {
+        return [{ ...song('漂洋过海来看你', '娃娃', '04:20', 'wy'), coverType: 1 }]
+      }
+      return []
+    },
+    '漂洋过海来看你',
+  )
+  await search()
+  assert.deepEqual(
+    tracks.value.map(item => item.name),
+    ['漂洋过海来看你'],
+  )
+  assert.equal(platformLabel.value, '酷我')
+})
+
+test('歌词：字相同但顺序打乱时不误判为歌词搜索', async () => {
+  const { tracks, platformLabel, search } = setup(
+    async (command, args) => {
+      if (args && args.lyric) {
+        return [
+          { ...song('山丘', '李宗盛', '06:19', 'wy'), snippet: '越过山丘 虽然已白了头' },
+        ]
+      }
+      // 酷我按模糊匹配把「山丘」拆出来返回，普通搜索非空
+      if (command === 'search_music') return [song('山丘', '李宗盛', '06:19', 'kw')]
+      return []
+    },
+    '头白了然虽山丘',
+  )
+  await search()
+  assert.deepEqual(
+    tracks.value.map(item => item.source),
+    ['kw'],
+  )
+  assert.equal(platformLabel.value, '酷我')
+})

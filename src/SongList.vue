@@ -5,6 +5,8 @@ defineProps({
   current: { type: Object, default: null },
   // 歌手名是否可点击搜索
   singerLink: { type: Boolean, default: false },
+  // 专辑名是否可点击查看专辑
+  albumLink: { type: Boolean, default: false },
   // 是否显示 B 站来源标签（搜索结果页使用）
   showSourceTag: { type: Boolean, default: false },
   // 已失效的曲目 id 集合（本地列表传入），仅用于标记，不影响播放逻辑
@@ -13,7 +15,7 @@ defineProps({
   // 让「统计 + 表头 + 行」成为列表的固定结构，调用方不需要自己拼
   summary: { type: String, default: '' },
 })
-const emit = defineEmits(['play', 'menu', 'singer'])
+const emit = defineEmits(['play', 'menu', 'singer', 'album'])
 
 // Android 触屏没有双击习惯，单击整行即播放；桌面（含带触摸屏的笔记本）仍保留双击，
 // 避免点一下就误切歌。注意：Android WebView 里 (pointer: coarse) 可能是 false，
@@ -57,10 +59,11 @@ function onRowDblClick(track, index) {
       @contextmenu.prevent.stop="$emit('menu', $event, track, index)"
     >
       <span class="col-index">{{ index + 1 }}</span>
-      <span class="col-name">
+      <span class="col-name" :class="{ 'has-snippet': track.snippet }">
         <span class="name-text">{{ track.name }}</span>
         <span v-if="showSourceTag && track.source === 'bili'" class="source-tag">B站</span>
         <span v-if="missing.has(track.id)" class="source-tag missing-tag">文件缺失</span>
+        <span v-if="track.snippet" class="name-snippet" :title="track.snippet">{{ track.snippet }}</span>
       </span>
       <span
         v-if="singerLink"
@@ -69,7 +72,13 @@ function onRowDblClick(track, index) {
         @dblclick.stop.prevent
       >{{ track.singer }}</span>
       <span v-else class="col-singer">{{ track.singer || '-' }}</span>
-      <span class="col-album">{{ track.albumName || '-' }}</span>
+      <span
+        v-if="albumLink && track.albumName"
+        class="col-album album-link"
+        @click.stop="$emit('album', track)"
+        @dblclick.stop.prevent
+      >{{ track.albumName }}</span>
+      <span v-else class="col-album">{{ track.albumName || '-' }}</span>
       <span class="col-time">{{ track.interval || '--:--' }}</span>
     </li>
   </ul>

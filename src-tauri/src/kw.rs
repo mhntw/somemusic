@@ -59,6 +59,19 @@ fn map_item(item: &Value) -> Option<MusicInfo> {
     if audiobook {
         return None;
     }
+    // SUBTITLE 是影视/综艺说明，如「《爱情呼叫转移》电影主题曲|《爱我请留言》电视剧插曲」
+    let tags = item
+        .get("SUBTITLE")
+        .and_then(Value::as_str)
+        .map(|text| {
+            decode_name(text)
+                .split('|')
+                .map(str::trim)
+                .filter(|part| !part.is_empty())
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
     Some(MusicInfo {
         id: songmid.clone(),
         name: decode_name(
@@ -86,6 +99,9 @@ fn map_item(item: &Value) -> Option<MusicInfo> {
         other_source: None,
         type_url: json!({}),
         play_count: None,
+        cover_type: None,
+        tags,
+        snippet: None,
     })
 }
 

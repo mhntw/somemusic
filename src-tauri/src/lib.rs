@@ -43,6 +43,15 @@ pub(crate) struct MusicInfo {
     other_source: Option<Value>,
     type_url: Value,
     play_count: Option<u64>,
+    /// 网易云的原唱标记：1 原唱、2 翻唱、3/0 未知；酷我没有这个标记
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cover_type: Option<u8>,
+    /// 影视原声、主题曲等说明（网易云 alia/alias，酷我 SUBTITLE）
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    tags: Vec<String>,
+    /// 歌词搜索命中的那一句（仅歌词搜索会填），用于在结果里说明匹配原因
+    #[serde(skip_serializing_if = "Option::is_none")]
+    snippet: Option<String>,
 }
 
 /// 统一的异步 HTTP 客户端（仅设置超时），失败信息保持原样。
@@ -469,6 +478,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             kw::search_music,
             wy::search_wy,
+            wy::album_songs,
             bili::search_bili,
             bili::resolve_bili_url,
             bili::warm_bili,

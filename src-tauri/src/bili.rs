@@ -469,6 +469,9 @@ pub async fn search_bili(
                         .and_then(Value::as_str)
                         .and_then(|value| value.parse().ok())
                 }),
+                cover_type: None,
+                tags: Vec::new(),
+                snippet: None,
             })
         })
         .collect())

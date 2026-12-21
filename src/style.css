@@ -498,6 +498,13 @@ button, input { font: inherit; }
   color: var(--font); font-size: var(--fs-13);
 }
 .name-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-12); }
+/* 歌词搜索结果：歌名下补一行命中的歌词，说明这首歌为什么被搜到 */
+.col-name.has-snippet { flex-wrap: wrap; row-gap: 2px; }
+.name-snippet {
+  flex: 1 1 100%; min-width: 0;
+  color: var(--font-muted); font-size: var(--fs-11);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 /* 标出非默认来源（如 B站） */
 .source-tag {
   flex: none;
@@ -520,11 +527,11 @@ button, input { font: inherit; }
 .song-row.missing .col-time { color: var(--font-muted); }
 .col-singer { flex: 0 0 18%; }
 
-/* 歌手名可点击搜索，悬停时给出可点击反馈 */
-.singer-link {
+/* 歌手名、专辑名可点击，悬停时给出可点击反馈 */
+.singer-link, .album-link {
   cursor: pointer;
 }
-.singer-link:hover {
+.singer-link:hover, .album-link:hover {
   color: var(--primary-text);
   text-decoration: underline;
 }
@@ -1036,7 +1043,7 @@ dialog.lx-modal::backdrop { background: var(--overlay); }
 @media (hover: none) {
   .track:hover { background: transparent; }
   .track.active:hover { background: var(--primary-alpha); }
-  .singer-link:hover { color: inherit; text-decoration: none; }
+  .singer-link:hover, .album-link:hover { color: inherit; text-decoration: none; }
   .nav-item:hover { background: transparent; color: var(--font-label); }
   .nav-item.active:hover { color: var(--primary-text); background: var(--primary-alpha); }
   /* 进度时间只在鼠标悬停时出现，触屏上会一直挂着 */

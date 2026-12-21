@@ -1,6 +1,7 @@
 import { ref, watch } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
-import { intervalSeconds, normalizeMatchText, songNameVariants } from './match.js'
+import { cleanMatchName, intervalSeconds, normalizeMatchText, songNameVariants } from './match.js'
+import { isScreenTrack, rankSearchTracks, trackBonus, visibleTracks } from './rank.js'
 import { createTtlCache, friendlyError } from './utils.js'
 
 // 搜索与分页：酷我为主、网易云补充，两个平台并行取数后合并去重。
@@ -81,20 +82,113 @@ export function useSearch(options = {}) {
     return tokens.some(token => hit(name, token) || hit(singer, token) || hit(album, token))
   }
 
-  // 两个平台都有同一首歌时只保留先到的酷我版本
+  // 两个平台都有同一首歌时只保留先到的酷我版本；酷我没有原唱标记，
+  // 遇到重复时把后到条目的原唱标记和影视说明补到保留条目上，避免排序信号丢失
   function dedupeTracks(list) {
-    const seen = new Set()
-    return list.filter(track => {
+    const seen = new Map()
+    const result = []
+    for (const track of list) {
       const key = `${normalizeMatchText(track?.name || '')}|${normalizeMatchText(track?.singer || '')}`
-      if (seen.has(key)) return false
-      seen.add(key)
-      return true
-    })
+      const kept = seen.get(key)
+      if (kept) {
+        if (kept.coverType == null && track?.coverType != null) kept.coverType = track.coverType
+        if (!kept.tags?.length && track?.tags?.length) kept.tags = track.tags
+        continue
+      }
+      const copy = { ...track }
+      seen.set(key, copy)
+      result.push(copy)
+    }
+    return result
   }
 
   function scrollResultsTop() {
     document.querySelector('.content .results')?.scrollTo({ top: 0 })
   }
+
+// 歌词搜索：去标点后达到这个字数才值得尝试。4 字及以内基本都是歌名，按歌名处理
+const LYRIC_MIN_CHARS = 5
+// 关键词与歌词片段的贴合度达到这个值，才算「用户输入的是一句歌词」，也才展示该结果。
+// 只认「这一句连着出现在歌词里」，少一个字（轻轻的看你、轻轻的爱着他）都不展示
+const LYRIC_THRESHOLD = 0.9
+
+const stripPunct = text => String(text || '').replace(/[\s\p{P}\p{S}]/gu, '')
+// 的/地/得 在歌词里常被写混，按同一个字比较
+const unifyDe = text => text.replace(/[的地得]/g, '的')
+
+// 贴合度 = 最长公共子串占关键词的比例：要求用户输入的这一句「连着」出现在歌词里，
+// 只对上开头（轻轻的看你）、只对上一半（轻轻的亲亲我）都不算
+function lyricSimilarity(query, snippet) {
+  const a = unifyDe(stripPunct(query))
+  const b = unifyDe(stripPunct(snippet))
+  if (!a || !b) return 0
+  let prev = new Uint16Array(b.length + 1)
+  let curr = new Uint16Array(b.length + 1)
+  let best = 0
+  for (let i = 1; i <= a.length; i += 1) {
+    for (let j = 1; j <= b.length; j += 1) {
+      const hit = a[i - 1] === b[j - 1]
+      curr[j] = hit ? prev[j - 1] + 1 : 0
+      if (hit && curr[j] > best) best = curr[j]
+    }
+    const swap = prev
+    prev = curr
+    curr = swap
+  }
+  return best / a.length
+}
+
+// 歌词接口对 5 字短语只做模糊匹配（「轻轻的爱你」搜不到《家》），
+// 重复一次才会当整句处理；6 字以上原句已经够长，重复反而会丢结果
+function lyricKeyword(q) {
+  const key = stripPunct(q)
+  // 短句重复时先去掉空格标点，避免拼出「越过 山丘越过 山丘」
+  return key.length <= 5 ? `${key}${key}` : q
+}
+
+// 看前几条而不是只看第一条：接口排序未必把最贴合的放最前，单看首条会漏判
+function lyricCoversQuery(query, list) {
+  if (stripPunct(query).length < LYRIC_MIN_CHARS) return false
+  return list
+    .slice(0, 5)
+    .some(track => lyricSimilarity(query, track?.snippet) >= LYRIC_THRESHOLD)
+}
+
+// 去掉括号后缀，同一首歌的不同版本归并成一个
+const primaryName = name => String(name || '').replace(/[\(（\[【].*?[\)）\]】]/g, '').trim()
+// 只去掉括号符号、保留括号里的内容：跨平台对歌名时用，「家(I)」要能对上酷我的「家I」
+const looseName = name => normalizeMatchText(String(name || '').replace(/[()（）\[\]【】\s]/g, ''))
+// 补搜用的歌名：括号里是「I」「II」这种序号才保留（是歌名的一部分），版本说明和其他内容都丢掉
+const KEEP_BRACKET = /^[0-9A-Za-zⅠⅡⅢⅣⅤ]+$/
+const VERSION_WORD = /live|cover|remix|inst|版|现场|演唱|伴奏|纯音乐|dj|片段|铃声|试听|混音|女声|男声/i
+const searchName = name =>
+  String(name || '')
+    .replace(/[\(（\[【]([^\)）\]】]*)[\)）\]】]/g, (_, inner) =>
+      inner && KEEP_BRACKET.test(inner) && !VERSION_WORD.test(inner) ? inner : '',
+    )
+    .trim()
+
+// 排序与去噪：先按贴合度与原唱/原声权重排，再按原曲合并（保留分数最高的版本），
+// 最后隐藏器乐/二次加工/明确翻唱；一条都不够贴合时退回全部，避免歌词搜索结果为空
+function rankLyricTracks(list, query) {
+  const scored = list
+    .map(track => {
+      const similarity = lyricSimilarity(query, track?.snippet)
+      return { track, similarity, score: similarity * 10 + trackBonus(track) }
+    })
+    .sort((a, b) => b.score - a.score)
+  const matched = scored.filter(item => item.similarity >= LYRIC_THRESHOLD)
+  const pool = matched.length ? matched : scored
+  const seen = new Set()
+  const ordered = []
+  for (const item of pool) {
+    const key = `${normalizeMatchText(primaryName(item.track?.name))}|${normalizeMatchText(item.track?.singer)}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    ordered.push(item.track)
+  }
+  return visibleTracks(ordered)
+}
 
   async function runQuery(q, page, seq) {
     // 两个平台并行取同一页：酷我在前，网易云补充在后
@@ -108,9 +202,62 @@ export function useSearch(options = {}) {
     return { kwList, wyList, filtered }
   }
 
+  // 歌词搜索：用户输入的是歌词里的一句时，按歌词匹配取歌。
+  // 命中项的歌名/歌手与关键词本就无关，所以不做 isRelevant 过滤。
+  async function fetchLyricTracks(q, seq) {
+    try {
+      const result = await request('search_wy', {
+        keyword: lyricKeyword(q),
+        limit: SEARCH_LIMIT,
+        page: 0,
+        lyric: true,
+      })
+      if (seq !== searchSeq) return null
+      return dedupeTracks((Array.isArray(result) ? result : []).filter(isMusicTrack))
+    } catch (_) {
+      return []
+    }
+  }
+
+  // 歌词命中后按歌名去酷我补搜同名版本：酷我上有网易云歌词库没有的影视原声版本
+  // （例如《多喜一家人》原声带里的家I），补搜结果沿用命中的那一行歌词
+  async function supplementFromKuwo(list, query, seq) {
+    const best = list
+      .map(track => ({ track, similarity: lyricSimilarity(query, track?.snippet) }))
+      .filter(item => item.similarity >= LYRIC_THRESHOLD && item.track?.snippet)
+      .sort((a, b) => b.similarity - a.similarity)[0]
+    if (!best) return []
+    // 搜索词和比对键都基于去掉版本括号的主歌名：「家(I)」要能对上酷我的「家I」，
+    // 避免「山丘 (Live)」把 live 带进搜索词和比对键
+    const search = searchName(best.track?.name) || String(best.track?.name || '')
+    const key = looseName(search)
+    if (key.length < 2) return []
+    const kwList = await fetchPage('kw', search, 0, SEARCH_LIMIT)
+    if (seq !== searchSeq) return []
+    // 只补影视原声版本：酷我上同名不同曲的配乐、演奏版很多，没有原声标注的一律不收
+    return kwList
+      .filter(track => {
+        const base = looseName(track?.name)
+        return (
+          isMusicTrack(track) &&
+          isScreenTrack(track) &&
+          base.includes(key) &&
+          base.length - key.length <= 4
+        )
+      })
+      .map(track => ({ ...track, snippet: best.track.snippet }))
+  }
+
   async function fetchSearchPage(page, seq) {
     const q = keyword.value.trim()
     if (!q) return false
+
+    // 歌词搜索与正常搜索并行发起：输入像整句歌词时，不必等正常搜索落空再补一次。
+    // 用去标点后的字数判断，避免空格/标点影响是否触发。
+    const lyricPromise =
+      page === 0 && stripPunct(q).length >= LYRIC_MIN_CHARS
+        ? fetchLyricTracks(q, seq)
+        : Promise.resolve([])
 
     let result = await runQuery(q, page, seq)
     if (!result) return false
@@ -124,9 +271,46 @@ export function useSearch(options = {}) {
       }
     }
 
+    // 采用歌词结果的条件：片段覆盖了大部分关键词（确定是歌词），
+    // 或者歌名/歌手/专辑一条都没搜到（拿整句歌词按歌名当然搜不到）。
+    // 例外：关键词本身就是歌名、且平台给出了原唱版本，说明用户是搜歌名，不能被歌词结果顶掉
+    if (page === 0) {
+      const lyricList = await lyricPromise
+      if (!lyricList) return false
+      const exactKey = normalizeMatchText(cleanMatchName(q))
+      const namedOriginal = [...result.kwList, ...result.wyList].some(
+        track =>
+          track?.coverType === 1 &&
+          normalizeMatchText(cleanMatchName(track?.name)) === exactKey,
+      )
+      if (
+        lyricList.length &&
+        !namedOriginal &&
+        (lyricCoversQuery(q, lyricList) || !result.filtered.length)
+      ) {
+        const extra = await supplementFromKuwo(lyricList, q, seq)
+        if (seq !== searchSeq) return false
+        tracks.value = rankLyricTracks([...lyricList, ...extra], q)
+        searchPage.value = 0
+        hasMore.value = false
+        // 补搜会混入酷我条目，来源按实际结果标注
+        const lyricSources = new Set([...lyricList, ...extra].map(track => track?.source))
+        platformLabel.value =
+          [
+            lyricSources.has('wy') ? '网易云' : '',
+            lyricSources.has('kw') ? '酷我' : '',
+          ]
+            .filter(Boolean)
+            .join(' / ') + '（按歌词匹配）'
+        scrollResultsTop()
+        return true
+      }
+    }
+
     const { kwList, wyList, filtered } = result
     if (filtered.length) {
-      tracks.value = filtered
+      // 每页内按原唱/影视原声优先重新排序，翻页逻辑不受影响
+      tracks.value = rankSearchTracks(filtered, q)
       searchPage.value = page
       // 任一平台还有下一页就允许继续翻页
       hasMore.value = kwList.length >= SEARCH_LIMIT || wyList.length >= WY_SEARCH_LIMIT
@@ -211,6 +395,13 @@ export function useSearch(options = {}) {
     void loadGuessCovers()
   }
 
+  // 取消进行中的搜索与翻页：只让在途结果失效，不清空已展示的内容
+  function cancelSearch() {
+    searchSeq += 1
+    loading.value = false
+    loadingMore.value = false
+  }
+
   // 清空搜索框时回到搜索首页（搜索历史），并取消进行中的搜索
   watch(keyword, value => {
     if (value.trim()) return
@@ -228,5 +419,6 @@ export function useSearch(options = {}) {
     search,
     gotoPage,
     resetToHome,
+    cancelSearch,
   }
 }
