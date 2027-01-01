@@ -17,6 +17,9 @@ test('qualityAttempts 高音质失败后降一档重试', () => {
 test('isDowngradeRetryable 只对“脚本有响应但没有地址”重试', () => {
   // 脚本正常返回错误（如非会员、无版权）
   assert.equal(isDowngradeRetryable({ error: 'no copyright' }), true)
+  // 限流不是音质问题：立刻降档重试只会继续被限流
+  assert.equal(isDowngradeRetryable({ error: '酷我取链失败: 后端接口状态429' }), false)
+  assert.equal(isDowngradeRetryable({ error: 'Too Many Requests' }), false)
   // 脚本正常返回但没有 url
   assert.equal(isDowngradeRetryable({ url: '' }), true)
   assert.equal(isDowngradeRetryable({}), true)

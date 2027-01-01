@@ -2,7 +2,6 @@
 import { computed, reactive, ref, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import { getCurrentWindow } from '@tauri-apps/api/window'
 import { splitSingers } from './match'
 import { friendlyError, saveJson } from './utils'
 import { usePlayer } from './usePlayer'
@@ -155,7 +154,7 @@ const lyricFull = ref(false)
 const navOpen = ref(false)
 
 const activeNav = ref('search')
-const LIST_TAB_KEY = 'any-music-list-tab'
+const LIST_TAB_KEY = 'some-music-list-tab'
 // 记住上次所在的列表标签，点「我的音乐」时回到上次位置
 const listTab = ref((() => {
   try {
@@ -165,9 +164,9 @@ const listTab = ref((() => {
   return 'temp'
 })())
 const myListMain = ref(null)
-const FAVORITES_KEY = 'any-music-favorites'
-const SETTINGS_KEY = 'any-music-settings'
-const LAST_TRACK_KEY = 'any-music-last-track'
+const FAVORITES_KEY = 'some-music-favorites'
+const SETTINGS_KEY = 'some-music-settings'
+const LAST_TRACK_KEY = 'some-music-last-track'
 const settings = ref({
   playMode: 'list',
   volume: 1,
@@ -231,11 +230,11 @@ if (IS_ANDROID && listTab.value === 'downloads') {
   } catch (_) {}
 }
 
-const SEARCH_HISTORY_KEY = 'any-music-search-history'
-const TEMP_LIST_KEY = 'any-music-temp-list'
+const SEARCH_HISTORY_KEY = 'some-music-search-history'
+const TEMP_LIST_KEY = 'some-music-temp-list'
 const hotWords = ref([])
 
-const HOT_WORDS_KEY = 'any-music-hot-words'
+const HOT_WORDS_KEY = 'some-music-hot-words'
 const HOT_WORDS_TTL = 30 * 60 * 1000
 
 async function loadHotWords() {
@@ -283,7 +282,7 @@ function goHome() {
   resetToHome()
 }
 
-// 设置入口固定在侧栏底部（Android 无侧栏，用顶栏齿轮）；进入时记住来源页，返回时回到原处
+// 设置入口统一在顶栏右侧（桌面与 Android 一致）；进入时记住来源页，返回时回到原处
 let settingsBack = 'search'
 function openSettings() {
   if (activeNav.value !== 'setting') settingsBack = activeNav.value
@@ -302,7 +301,7 @@ function openList(tab) {
   } catch (_) {}
 }
 
-// 云同步（WebDAV，坚果云等）：只备份界面数据，不含下载记录和第三方音源脚本
+// 云同步（WebDAV，坚果云等）：备份界面数据和第三方音源地址，不含下载记录和音源脚本本身
 const SYNC_KEYS = [FAVORITES_KEY, SETTINGS_KEY, SEARCH_HISTORY_KEY, TEMP_LIST_KEY, LAST_TRACK_KEY]
 // 固定使用坚果云，用户只需要决定文件夹名
 const SYNC_BASE = 'https://dav.jianguoyun.com/dav/'
@@ -420,11 +419,16 @@ async function backupToCloud() {
       if (raw === null) continue
       data[key] = JSON.parse(raw)
     }
+    // 只备份在线导入的音源地址，不备份脚本内容；本地导入的音源没有地址，无法随备份恢复
+    const sources = apiList.value
+      .filter(item => item?.sourceUrl)
+      .map(item => ({ name: item.name || '', url: item.sourceUrl }))
     const payload = JSON.stringify({
-      app: 'any-music',
-      version: 1,
+      app: 'some-music',
+      version: 2,
       exportedAt: new Date().toISOString(),
       data,
+      sources,
     })
     const file = await invoke('webdav_upload', {
       url: syncUrl(),
@@ -432,7 +436,8 @@ async function backupToCloud() {
       password: syncConfig.value.password,
       data: payload,
     })
-    syncStatus.value = `上传成功（${new Date().toLocaleString()}）${file ? `：${file}` : ''}`
+    const sourceNote = sources.length ? `，含 ${sources.length} 个音源地址` : ''
+    syncStatus.value = `上传成功（${new Date().toLocaleString()}）${file ? `：${file}` : ''}${sourceNote}`
   } catch (e) {
     syncStatus.value = '上传失败：' + friendlyError(e)
   } finally {
@@ -454,7 +459,7 @@ async function restoreFromCloud() {
       username: syncConfig.value.username,
       password: syncConfig.value.password,
     }))
-    if (parsed?.app !== 'any-music' || !parsed?.data || typeof parsed.data !== 'object') {
+    if (parsed?.app !== 'some-music' || !parsed?.data || typeof parsed.data !== 'object') {
       throw new Error('不是 Some Music 的备份文件')
     }
     // 先校验类型再写入，避免损坏的备份把本地列表变成非数组
@@ -472,6 +477,16 @@ async function restoreFromCloud() {
       if (!valid) throw new Error('备份内容格式不正确')
       entries.push([key, value])
     }
+    // 旧备份没有 sources 字段；有则校验为数组，并忽略不合法的地址条目
+    if (parsed.sources !== undefined && !Array.isArray(parsed.sources)) {
+      throw new Error('备份内容格式不正确')
+    }
+    const sourceEntries = (Array.isArray(parsed.sources) ? parsed.sources : [])
+      .map(item => ({
+        url: typeof item?.url === 'string' ? item.url.trim() : '',
+        name: typeof item?.name === 'string' ? item.name.slice(0, 100) : '',
+      }))
+      .filter(item => /^https?:\/\//i.test(item.url) && item.url.length <= 1024)
     const previous = entries.map(([key]) => [key, localStorage.getItem(key)])
     for (const [key, value] of entries) {
       if (!saveJson(key, value)) {
@@ -483,8 +498,31 @@ async function restoreFromCloud() {
         throw new Error('本地存储空间不足，恢复已取消')
       }
     }
+    // 按备份里的地址重新下载并导入音源脚本；已存在相同脚本视为恢复成功
+    let sourceRestore = null
+    if (sourceEntries.length) {
+      syncStatus.value = '正在恢复音源脚本…'
+      let ok = 0
+      const failed = []
+      for (const item of sourceEntries) {
+        try {
+          const code = await invoke('fetch_source', { url: item.url })
+          if (!String(code || '').trim()) throw new Error('下载内容为空')
+          await invoke('import_api', { code, name: item.name || null, sourceUrl: item.url })
+          ok += 1
+        } catch (e) {
+          const text = friendlyError(e)
+          if (/脚本内容与已有的源.*相同/.test(text)) ok += 1
+          else failed.push(`${item.name || item.url}：${text}`)
+        }
+      }
+      sourceRestore = { ok, failed }
+      try {
+        sessionStorage.setItem('some-music-restore-sources', JSON.stringify(sourceRestore))
+      } catch (_) {}
+    }
     // 重载后回到设置页，避免跳回首页
-    try { sessionStorage.setItem('any-music-restore-done', '1') } catch (_) {}
+    try { sessionStorage.setItem('some-music-restore-done', '1') } catch (_) {}
     syncStatus.value = '恢复成功，正在重新载入…'
     location.reload()
   } catch (e) {
@@ -572,7 +610,6 @@ onMounted(() => {
   window.addEventListener('unhandledrejection', onUnhandledRejection)
   window.addEventListener('error', onWindowError)
   window.addEventListener('storage-write-failed', onStorageWriteFailed)
-  getCurrentWindow().setTheme('dark').catch(() => {})
 })
 
 const syncDialogRef = ref(null)
@@ -984,10 +1021,24 @@ onMounted(async () => {
   if (!restoreQueue()) restoreLastTrack()
   void loadSyncConfig()
   try {
-    if (sessionStorage.getItem('any-music-restore-done')) {
-      sessionStorage.removeItem('any-music-restore-done')
+    if (sessionStorage.getItem('some-music-restore-done')) {
+      sessionStorage.removeItem('some-music-restore-done')
       activeNav.value = 'setting'
-      syncStatus.value = '恢复成功'
+      let message = '恢复成功'
+      try {
+        const raw = sessionStorage.getItem('some-music-restore-sources')
+        sessionStorage.removeItem('some-music-restore-sources')
+        if (raw) {
+          const info = JSON.parse(raw)
+          const ok = Number(info?.ok) || 0
+          const failed = Array.isArray(info?.failed) ? info.failed : []
+          if (ok || failed.length) {
+            message += `，音源脚本已恢复 ${ok} 个`
+            if (failed.length) message += `，${failed.length} 个失败（${failed.join('；')}）`
+          }
+        }
+      } catch (_) {}
+      syncStatus.value = message
     }
   } catch (_) {}
   void loadHotWords()
@@ -1110,7 +1161,6 @@ onMounted(async () => {
       :can-play-favorite="favorites.length > 0"
       @search="openSearch"
       @list="openList"
-      @settings="openSettings"
       @play-favorite="play(0, favorites)"
       @dismiss="onSidebarDismiss"
     />
@@ -1380,13 +1430,13 @@ onMounted(async () => {
         <div class="sync-form">
           <div class="sync-address">
             <span class="sync-address-prefix">{{ SYNC_BASE }}</span>
-            <input v-model="syncDraft.folder" type="text" placeholder="any" aria-label="文件夹名称" />
+            <input v-model="syncDraft.folder" type="text" placeholder="文件夹名称" aria-label="文件夹名称" />
           </div>
-          <input v-model="syncDraft.username" class="lx-input" type="text" placeholder="账号（坚果云登录邮箱）" autocomplete="username" />
-          <input v-model="syncDraft.password" class="lx-input" type="password" placeholder="应用密码" autocomplete="current-password" />
+          <input v-model="syncDraft.username" class="lx-input" type="text" placeholder="坚果云账号（邮箱）" aria-label="坚果云账号" autocomplete="username" />
+          <input v-model="syncDraft.password" class="lx-input" type="password" placeholder="应用密码" aria-label="应用密码" autocomplete="current-password" />
         </div>
-        <p class="hint">应用密码在坚果云「账户信息 → 安全选项 → 第三方应用管理」生成。</p>
-        <p class="hint">备份喜欢的音乐、设置、历史搜索、最近播放和上次播放；不含下载记录和第三方音源脚本。</p>
+        <p class="hint">应用密码在坚果云「账户信息 → 安全选项 → 第三方应用管理」中生成。</p>
+        <p class="hint">备份内容包含喜欢的音乐、设置、搜索历史、最近播放、上次播放和第三方音源地址（恢复时按地址重新下载脚本）；不含下载记录。</p>
         <p v-if="syncStatus" class="source-result">{{ syncStatus }}</p>
         <div class="online-footer">
           <button class="lx-btn" type="button" :disabled="syncing" @click="testSync">测试连接</button>

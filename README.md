@@ -6,18 +6,16 @@
 
 - 在线搜索、试听、歌词与下载（下载的歌曲可在应用内播放）
 - 收藏、最近播放与搜索历史
-- WebDAV 云同步（仅同步界面数据，不包含音源脚本和下载记录）
+- WebDAV 云同步（备份喜欢的音乐、设置、搜索历史、最近播放、上次播放和第三方音源地址，不包含下载记录）
 - 音源在线导入、预览与安全检查
 
 ## 命名说明
 
-界面名称与安装包名为 **Some Music**，以下内部标识仍沿用早期的 `anymusic` / `any-music`，属于有意保留：
+界面、菜单栏、安装包、应用标识、本地存储键与云备份统一使用 Some Music 命名：
 
-- 应用 identifier `com.anymusic.desktop`：系统据此识别应用与数据目录，改动会导致本地数据丢失、旧版无法覆盖升级；
-- 本地存储键前缀 `any-music-`：改动后收藏、播放队列、设置等已有数据会读不到；
-- 云端备份文件名 `any-music-backup.json` 与备份格式字段 `app: "any-music"`：改动后旧备份无法识别。
-
-这些命名不影响界面显示，仅用于兼容已有数据与升级路径。
+- 应用 identifier / Android 包名：`com.somemusic.desktop`
+- 本地存储键前缀：`some-music-`
+- 云端备份文件：`some-music-backup.json`（字段 `app: "some-music"`）
 
 ## 音源说明
 

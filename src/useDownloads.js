@@ -2,7 +2,7 @@ import { ref } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { downloadFileName, friendlyError, resolvedKey, sameTrack, saveJson } from './utils.js'
 
-const DOWNLOADS_KEY = 'any-music-downloads'
+const DOWNLOADS_KEY = 'some-music-downloads'
 // 下载记录只保留最近 300 条，避免长期使用占满 localStorage
 const DOWNLOADS_LIMIT = 300
 

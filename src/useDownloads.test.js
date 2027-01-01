@@ -103,7 +103,7 @@ test('下载失败时提示错误且不写入记录', async () => {
 test('加载旧记录时只保留已完成（带路径）的歌曲', () => {
   store.clear()
   store.set(
-    'any-music-downloads',
+    'some-music-downloads',
     JSON.stringify([
       { id: 'kw:1', name: '晴天', singer: '周杰伦', source: 'kw', status: 'done', progress: 100, path: '/tmp/1.mp3' },
       { id: 'kw:2', name: '失败曲', source: 'kw', status: 'error', progress: 0, path: '', message: '超时' },
@@ -135,7 +135,7 @@ test('移除和清空记录只改列表不删文件', async () => {
   await sleep(10)
   api.removeDownload(api.downloads.value[0])
   assert.equal(api.downloads.value.length, 0)
-  assert.equal(JSON.parse(store.get('any-music-downloads')).length, 0)
+  assert.equal(JSON.parse(store.get('some-music-downloads')).length, 0)
 
   api.downloadTrack(track)
   await sleep(10)

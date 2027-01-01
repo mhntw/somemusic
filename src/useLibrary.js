@@ -6,9 +6,9 @@ import { sameTrack, saveJson } from './utils'
 export function useLibrary(options = {}) {
   const {
     keys: {
-      favorites: favoritesKey = 'any-music-favorites',
-      searchHistory: searchHistoryKey = 'any-music-search-history',
-      tempList: tempListKey = 'any-music-temp-list',
+      favorites: favoritesKey = 'some-music-favorites',
+      searchHistory: searchHistoryKey = 'some-music-search-history',
+      tempList: tempListKey = 'some-music-temp-list',
     } = {},
     playingList,
     currentIndex,

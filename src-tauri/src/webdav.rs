@@ -30,9 +30,10 @@ fn webdav_urls(base: &str) -> Result<(String, String), String> {
     } else {
         format!("{base}/")
     };
-    // 备份文件名保留 any-music 前缀：改应用名后仍沿用，云端已有的旧备份才能继续被找到
-    Ok((format!("{dir}any-music-backup.json"), dir))
+    Ok((format!("{dir}{BACKUP_FILE}"), dir))
 }
+
+const BACKUP_FILE: &str = "some-music-backup.json";
 
 fn webdav_file_url(base: &str) -> Result<String, String> {
     webdav_urls(base).map(|(file, _)| file)
@@ -105,7 +106,7 @@ pub async fn webdav_test(
         200 | 207 => {
             let bytes = read_body_limited(response, 10_000_000).await?;
             let text = String::from_utf8_lossy(&bytes).to_ascii_lowercase();
-            if text.contains("any-music-backup.json") {
+            if text.contains(BACKUP_FILE) {
                 Ok("连接成功，云端已有备份".to_string())
             } else {
                 Ok("连接成功，文件夹可访问（暂无备份文件）".to_string())
@@ -142,7 +143,7 @@ async fn webdav_verify(
     let parsed: Value = serde_json::from_str(&text)
         .map_err(|_| "上传后校验失败：云端返回的不是有效备份内容".to_string())?;
     let marker = parsed.get("app").and_then(Value::as_str);
-    if marker != Some("any-music") {
+    if marker != Some("some-music") {
         return Err("上传后校验失败：云端内容不是 Some Music 备份".to_string());
     }
     Ok(())

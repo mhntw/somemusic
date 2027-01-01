@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Some Music",
-  "version": "0.1.60",
-  "identifier": "com.anymusic.desktop",
+  "version": "0.1.61",
+  "identifier": "com.somemusic.desktop",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
@@ -18,7 +18,7 @@
         "minWidth": 800,
         "minHeight": 600,
         "center": true,
-        "theme": "Dark",
+        "theme": "Light",
         "titleBarStyle": "Overlay",
         "hiddenTitle": true
       }

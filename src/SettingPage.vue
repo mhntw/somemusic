@@ -87,7 +87,6 @@ function openUpdatePage() {
             <button class="lx-text-btn" type="button" @click="openSyncModal">同步配置</button>
           </div>
         </template>
-        <p class="hint">备份内容包含喜欢的音乐、设置、搜索历史、最近播放和上次播放；不含下载记录和第三方音源脚本。</p>
         <p v-if="syncStatus" class="source-result">{{ syncStatus }}</p>
       </dd>
       </template>

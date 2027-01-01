@@ -164,35 +164,6 @@ fn bili_signed_query(mut params: Vec<(String, String)>, mixin: &str) -> String {
     format!("{query}&w_rid={w_rid}")
 }
 
-async fn bili_spi_cookie() -> Option<String> {
-    let client = reqwest::Client::builder()
-        .user_agent(BILI_UA)
-        .timeout(Duration::from_secs(15))
-        .build()
-        .ok()?;
-    let json: Value = client
-        .get("https://api.bilibili.com/x/frontend/finger/spi")
-        .header("Referer", "https://www.bilibili.com")
-        .send()
-        .await
-        .ok()?
-        .json()
-        .await
-        .ok()?;
-    let buvid3 = json.pointer("/data/b_3").and_then(Value::as_str)?.trim();
-    if buvid3.is_empty() {
-        return None;
-    }
-    let mut cookie = format!("buvid3={buvid3}");
-    if let Some(buvid4) = json.pointer("/data/b_4").and_then(Value::as_str) {
-        let buvid4 = buvid4.trim();
-        if !buvid4.is_empty() {
-            cookie.push_str(&format!("; buvid4={buvid4}"));
-        }
-    }
-    Some(cookie)
-}
-
 async fn bili_session() -> Result<(reqwest::Client, String), String> {
     let lock = BILI_SESSION.get_or_init(|| tokio::sync::Mutex::new(None));
     {
@@ -204,29 +175,14 @@ async fn bili_session() -> Result<(reqwest::Client, String), String> {
             }
         }
     }
-    // 优先用 SPI 接口直接领取游客身份，避免抓首页时拿不到 buvid3
-    let spi_cookie = bili_spi_cookie().await;
-    let mut builder = reqwest::Client::builder()
+    // 不带游客 Cookie：携带 buvid 的请求会被 B 站搜索接口判定为风控，
+    // 返回 code=0 但只有 v_voucher、没有 result；无 Cookie + wbi 签名反而能稳定拿到结果，
+    // 分 P 与取流接口同样不依赖 Cookie
+    let client = reqwest::Client::builder()
         .user_agent(BILI_UA)
-        .timeout(Duration::from_secs(15));
-    if let Some(cookie) = spi_cookie.as_deref() {
-        let mut headers = reqwest::header::HeaderMap::new();
-        if let Ok(value) = reqwest::header::HeaderValue::from_str(cookie) {
-            headers.insert(reqwest::header::COOKIE, value);
-        }
-        builder = builder.default_headers(headers);
-    } else {
-        builder = builder.cookie_provider(std::sync::Arc::new(reqwest::cookie::Jar::default()));
-    }
-    let client = builder.build().map_err(|err| err.to_string())?;
-    if spi_cookie.is_none() {
-        // 兜底：访问首页让 cookie jar 收下基础 Cookie
-        client
-            .get("https://www.bilibili.com")
-            .send()
-            .await
-            .map_err(|err| format!("B站初始化失败：{err}"))?;
-    }
+        .timeout(Duration::from_secs(15))
+        .build()
+        .map_err(|err| err.to_string())?;
     let nav: Value = client
         .get("https://api.bilibili.com/x/web-interface/nav")
         .header("Referer", "https://www.bilibili.com")
@@ -394,6 +350,11 @@ pub async fn search_bili(
             }
         }
     }
+    // 返回 v_voucher 说明被风控拦截：这不是“没搜到”，按错误返回，
+    // 避免前端把风控期间的失败当成真实无结果缓存下来
+    if items.is_empty() && json.pointer("/data/v_voucher").is_some() {
+        return Err("B站搜索被风控拦截，请稍后重试".to_string());
+    }
     trace_lx(&format!(
         "BILI_SEARCH {keyword} page={page} items={} with_pic={}",
         items.len(),
@@ -518,7 +479,7 @@ fn query_param(query: &str, key: &str) -> Option<String> {
 }
 
 // 代理地址由后端签发，避免成为开放代理；B 站 CDN 域名不固定，不能只靠域名白名单
-const BILI_PROXY_SECRET: &str = "any-music-bili-proxy";
+const BILI_PROXY_SECRET: &str = "some-music-bili-proxy";
 
 fn bili_sign_url(url: &str) -> String {
     let mut hasher = Md5::new();
@@ -719,7 +680,7 @@ fn collect_durl_audio(play: &Value) -> Vec<(u64, String)> {
 #[tauri::command]
 pub async fn warm_bili(window: tauri::Window) -> Result<(), String> {
     ensure_main(&window)?;
-    // 启动时提前拿好游客 Cookie 与 wbi 密钥，减少首次搜索/兜底的等待
+    // 启动时提前拿好 wbi 密钥，减少首次搜索/兜底的等待
     bili_session().await?;
     Ok(())
 }

@@ -7,7 +7,7 @@ defineProps({
   canPlayFavorite: { type: Boolean, default: false },
 })
 
-const emit = defineEmits(['search', 'list', 'settings', 'play-favorite', 'dismiss'])
+const emit = defineEmits(['search', 'list', 'play-favorite', 'dismiss'])
 </script>
 
 <template>
@@ -65,16 +65,5 @@ const emit = defineEmits(['search', 'list', 'settings', 'play-favorite', 'dismis
         下载列表
       </button>
     </nav>
-    <!-- 设置固定在侧栏底部：只留图标，与内容导航分开 -->
-    <button
-      type="button"
-      class="nav-item aside-settings"
-      :class="{ active: activeNav === 'setting' }"
-      aria-label="设置"
-      title="设置"
-      @click="emit('settings')"
-    >
-      <svg class="icon nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-setting" /></svg>
-    </button>
   </aside>
 </template>

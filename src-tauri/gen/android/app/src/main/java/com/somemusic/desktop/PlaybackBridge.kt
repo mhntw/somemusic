@@ -1,4 +1,4 @@
-package com.anymusic.desktop
+package com.somemusic.desktop
 
 import android.webkit.JavascriptInterface
 

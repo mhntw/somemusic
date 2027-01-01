@@ -343,19 +343,19 @@ pub(crate) fn app_data_base() -> Result<std::path::PathBuf, String> {
     #[cfg(target_os = "macos")]
     {
         let home = std::env::var("HOME").map_err(|_| "无法获取用户目录".to_string())?;
-        Ok(std::path::Path::new(&home).join("Library/Application Support/com.anymusic.desktop"))
+        Ok(std::path::Path::new(&home).join("Library/Application Support/com.somemusic.desktop"))
     }
     #[cfg(target_os = "windows")]
     {
         let base = std::env::var("APPDATA")
             .or_else(|_| std::env::var("LOCALAPPDATA"))
             .map_err(|_| "无法获取用户数据目录".to_string())?;
-        Ok(std::path::Path::new(&base).join("com.anymusic.desktop"))
+        Ok(std::path::Path::new(&base).join("com.somemusic.desktop"))
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
         let home = std::env::var("HOME").map_err(|_| "无法获取用户目录".to_string())?;
-        Ok(std::path::Path::new(&home).join(".local/share/com.anymusic.desktop"))
+        Ok(std::path::Path::new(&home).join(".local/share/com.somemusic.desktop"))
     }
 }
 

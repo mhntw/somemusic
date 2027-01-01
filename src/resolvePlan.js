@@ -10,10 +10,16 @@ export function qualityAttempts(quality) {
 }
 
 // 只有「脚本正常响应却没有可用地址」才值得降档重试；
-// 超时、网络错误说明脚本本身有问题，换成 128k 一样失败
+// 超时、网络错误说明脚本本身有问题，换成 128k 一样失败；
+// 429/限流是服务端临时拒绝，立刻降档再请求只会继续被限流，也不能重试
 export function isDowngradeRetryable(response) {
   if (!response) return false
-  if (response.error) return true
+  if (response.error) {
+    if (/\b429\b|too many requests|rate limit|频繁|限流/i.test(String(response.error))) {
+      return false
+    }
+    return true
+  }
   return !response.url
 }
 

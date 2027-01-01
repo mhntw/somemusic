@@ -13,7 +13,7 @@
 #}
 
 # 页面通过 window.AndroidPlayback 调用原生播放状态桥，混淆会改掉方法名
--keepclassmembers class com.anymusic.desktop.PlaybackBridge {
+-keepclassmembers class com.somemusic.desktop.PlaybackBridge {
     @android.webkit.JavascriptInterface <methods>;
 }
 

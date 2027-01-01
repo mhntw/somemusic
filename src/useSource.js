@@ -6,7 +6,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { ask } from '@tauri-apps/plugin-dialog'
 import { friendlyError, normalizeMusicUrl, pickQuality } from './utils'
 
-const SOURCE_UPDATE_CHECK_AT = 'any-music-source-update-at'
+const SOURCE_UPDATE_CHECK_AT = 'some-music-source-update-at'
 
 export function useSource({ getTrack, clearResolved, resetHealth, clearBiliFallback, showError, restartSandbox }) {
   const sourceInfo = ref(null)

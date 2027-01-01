@@ -1,4 +1,4 @@
-package com.anymusic.desktop
+package com.somemusic.desktop
 
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -30,10 +30,10 @@ class MainActivity : TauriActivity() {
   }
 
   override fun onCreate(savedInstanceState: Bundle?) {
-    // 应用始终是深色界面，系统栏统一用浅色图标，避免浅色模式下黑字看不见
+    // 应用始终是浅色界面，系统栏统一用深色图标，避免白底上看不清
     enableEdgeToEdge(
-      statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
-      navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+      statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+      navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
     )
     super.onCreate(savedInstanceState)
     // 全屏布局下把内容让开状态栏 / 导航栏 / 刘海与输入法，否则顶栏会被状态栏压住

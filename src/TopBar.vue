@@ -29,6 +29,10 @@ function focus() {
 function submit() {
   emit('search')
 }
+// 中文输入法选词时按回车只是确认候选，不能顺手把半截拼音提交成搜索
+function onEnter(event) {
+  if (event.isComposing || event.keyCode === 229) event.preventDefault()
+}
 
 defineExpose({ focus })
 </script>
@@ -61,13 +65,13 @@ defineExpose({ focus })
         placeholder="搜索歌曲、歌手、歌词"
         aria-label="搜索歌曲"
         @focus="emit('focus')"
+        @keydown.enter="onEnter"
       />
       <button type="submit" :disabled="loading || !keyword.trim()">{{ loading ? '搜索中…' : '搜索' }}</button>
     </form>
-    <!-- 桌面端设置入口在侧栏底部；只有没有侧栏的 Android 用顶栏齿轮。
+    <!-- 设置入口统一放在顶栏右侧（桌面与 Android 一致）。
          设置页里由返回箭头占用齿轮位置：箭头表示"回到上一页"，不用 X 以免被当成关闭程序 -->
     <button
-      v-if="android"
       type="button"
       class="toolbar-icon"
       :aria-label="settingsOpen ? '关闭设置' : '设置'"

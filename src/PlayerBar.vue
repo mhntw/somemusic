@@ -59,35 +59,45 @@ const progressPercent = computed(() => props.time.progressPercent.value)
       <span class="time-sep">/</span>
       <span>{{ formatTime(duration) }}</span>
     </div>
-    <div v-if="track" class="player-inner">
+    <div class="player-inner" :class="{ 'player-idle': !track }">
       <div class="bar-main">
-        <img
-          v-if="cover"
-          class="cover cover-btn"
-          :src="cover"
-          alt=""
-          title="查看歌词"
-          referrerpolicy="no-referrer"
-          @click="emit('toggle-lyric')"
-          @error="emit('cover-error')"
-        />
-        <div v-else class="cover cover-btn placeholder" title="查看歌词" @click="emit('toggle-lyric')">♪</div>
-        <div class="playing-info">
-          <div class="song-line">
-            <span class="song-name">{{ track.name }}</span>
-            <span v-if="track.singer" class="song-artist">{{ track.singer }}</span>
-            <span v-if="fallbackInfo" class="source-hint">B站</span>
-            <span v-else-if="sourceLabel" class="source-hint">{{ sourceLabel }}</span>
+        <template v-if="track">
+          <img
+            v-if="cover"
+            class="cover cover-btn"
+            :src="cover"
+            alt=""
+            title="查看歌词"
+            referrerpolicy="no-referrer"
+            @click="emit('toggle-lyric')"
+            @error="emit('cover-error')"
+          />
+          <div v-else class="cover cover-btn placeholder" title="查看歌词" @click="emit('toggle-lyric')">♪</div>
+          <div class="playing-info">
+            <div class="song-line">
+              <span class="song-name">{{ track.name }}</span>
+              <span v-if="track.singer" class="song-artist">{{ track.singer }}</span>
+              <span v-if="fallbackInfo" class="source-hint">B站</span>
+              <span v-else-if="sourceLabel" class="source-hint">{{ sourceLabel }}</span>
+            </div>
+            <div v-if="resolving" class="bar-lyric resolving">正在解析播放地址…</div>
+            <div v-else-if="lyricLine" class="bar-lyric">{{ lyricLine.text }}</div>
           </div>
-          <div v-if="resolving" class="bar-lyric resolving">正在解析播放地址…</div>
-          <div v-else-if="lyricLine" class="bar-lyric">{{ lyricLine.text }}</div>
-        </div>
+        </template>
+        <template v-else>
+          <div class="cover placeholder">♪</div>
+          <div class="playing-info">
+            <div class="song-line"><span class="song-name">Some Music</span></div>
+            <div class="bar-lyric">没有播放记录</div>
+          </div>
+        </template>
       </div>
       <div v-if="!android" class="bar-actions">
         <button
           type="button"
           class="bar-btn fav"
           :class="{ active: favorite }"
+          :disabled="!track"
           :aria-label="favorite ? '取消喜欢' : '喜欢'"
           :data-tip="favorite ? '取消喜欢' : '喜欢'"
           @click="emit('toggle-favorite')"
@@ -120,24 +130,15 @@ const progressPercent = computed(() => props.time.progressPercent.value)
         </div>
       </div>
       <div class="controls">
-        <button type="button" aria-label="上一首" data-tip="上一首" @click="emit('prev')">
+        <button type="button" :disabled="!track" aria-label="上一首" data-tip="上一首" @click="emit('prev')">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-prev-line" /></svg>
         </button>
-        <button class="main-control" type="button" :aria-label="playing ? '暂停' : '播放'" :data-tip="playing ? '暂停' : '播放'" @click="emit('toggle-play')">
+        <button class="main-control" type="button" :disabled="!track" :aria-label="playing ? '暂停' : '播放'" :data-tip="playing ? '暂停' : '播放'" @click="emit('toggle-play')">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use :href="playing ? '#icon-pause-line' : '#icon-play-line'" /></svg>
         </button>
-        <button type="button" aria-label="下一首" data-tip="下一首" @click="emit('next')">
+        <button type="button" :disabled="!track" aria-label="下一首" data-tip="下一首" @click="emit('next')">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-next-line" /></svg>
         </button>
-      </div>
-    </div>
-    <div v-else class="player-inner player-idle">
-      <div class="bar-main">
-        <div class="cover placeholder">♪</div>
-        <div class="playing-info">
-          <div class="song-line"><span class="song-name">Some Music</span></div>
-          <div class="bar-lyric">没有播放记录</div>
-        </div>
       </div>
     </div>
   </footer>

@@ -33,9 +33,8 @@ function notifyStorageFailed(key) {
 
 // 本地数据结构版本：存储格式变更时版本号 +1，并在 MIGRATIONS 里补一条迁移
 export const STORAGE_VERSION = 1
-// 所有本地存储键沿用 any-music- 前缀：这是早期的历史命名，
-// 改名（Some Music）时故意保留，否则收藏、队列、设置等已有数据会全部读不到
-const STORAGE_VERSION_KEY = 'any-music-storage-version'
+// 所有本地存储键统一使用 some-music- 前缀
+const STORAGE_VERSION_KEY = 'some-music-storage-version'
 // 版本号 -> 迁移函数，启动时从旧版本逐级执行到当前版本
 const MIGRATIONS = {
   1: () => {}, // 首个版本，无历史数据需要转换

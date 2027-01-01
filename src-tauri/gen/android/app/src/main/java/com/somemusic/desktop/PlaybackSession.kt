@@ -1,4 +1,4 @@
-package com.anymusic.desktop
+package com.somemusic.desktop
 
 import android.content.Context
 import android.media.MediaMetadata
@@ -13,7 +13,7 @@ import android.os.Looper
  * 音频焦点继续交给 WebView 自己管理，避免两个客户端互相顶掉。
  */
 object PlaybackSession {
-  private const val SESSION_TAG = "AnyMusic"
+  private const val SESSION_TAG = "SomeMusic"
 
   private var session: MediaSession? = null
   private var command: ((String) -> Unit)? = null

@@ -16,9 +16,9 @@ val tauriProperties = Properties().apply {
 
 // 正式包签名：keystore 与 keystore.properties 放在 gen/android/（均已被 .gitignore 忽略），
 // 文件不存在时保持不签名，不影响 debug 构建。
-// 生成密钥：keytool -genkeypair -keystore anymusic-release.jks -alias anymusic \
+// 生成密钥：keytool -genkeypair -keystore release.jks -alias release \
 //            -keyalg RSA -keysize 2048 -validity 10000
-// keystore.properties 四项：storeFile=anymusic-release.jks、storePassword、keyAlias、keyPassword
+// keystore.properties 四项：storeFile=release.jks、storePassword、keyAlias、keyPassword
 val keystorePropsFile = rootProject.file("keystore.properties")
 val keystoreProps = Properties().apply {
     if (keystorePropsFile.exists()) keystorePropsFile.inputStream().use { load(it) }
@@ -27,10 +27,10 @@ val hasKeystore = keystoreProps.getProperty("storeFile") != null
 
 android {
     compileSdk = 37
-    namespace = "com.anymusic.desktop"
+    namespace = "com.somemusic.desktop"
     defaultConfig {
         manifestPlaceholders["usesCleartextTraffic"] = "false"
-        applicationId = "com.anymusic.desktop"
+        applicationId = "com.somemusic.desktop"
         minSdk = 24
         targetSdk = 37
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()

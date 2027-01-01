@@ -12,7 +12,7 @@
   color: var(--font);
   background: var(--bg-app);
   font-synthesis: none;
-  color-scheme: dark;
+  color-scheme: light;
   /* 字号规范：正文 11/12/13/14/16/18，展示 20/24/30/44 */
   --fs-11: 11px;
   --fs-12: 12px;
@@ -23,35 +23,35 @@
   --fs-20: 20px;
   --fs-24: 24px;
   --fs-30: 30px;
-  /* 固定深色主题：中性深黑底 + 暗红强调色，改动这里即可整体换肤 */
-  --primary: #b53535;
-  --primary-text: #e87373;
-  --primary-alpha: rgba(181, 53, 53, 0.2);
-  --love: #ff5c7a;
-  --danger: #ffb4b4;
-  --font: #e2e4e9;
-  --font-label: #a9adb7;
-  --font-muted: #8b8f99;
+  /* 固定浅色主题：白底 + 浅灰侧栏 + Apple Music 风格亮红强调色，改动这里即可整体换肤 */
+  --primary: #fa2d48;
+  --primary-text: #e0243c;
+  --primary-alpha: rgba(250, 45, 72, 0.12);
+  --love: #fa2d48;
+  --danger: #d70015;
+  --font: #1d1d1f;
+  --font-label: #6e6e73;
+  --font-muted: #86868b;
   --text-on-primary: #fff;
-  --bg-app: #121316;
-  --bg-elevated: #1c1d21;
-  --bg-bar: rgba(18, 19, 22, 0.66);
-  --bg-menu: rgba(28, 29, 33, 0.97);
-  --bg-hover: rgba(255, 255, 255, 0.08);
-  --bg-input: rgba(255, 255, 255, 0.04);
-  --bg-chip: rgba(255, 255, 255, .07);
-  --bg-chip-hover: rgba(255, 255, 255, .14);
-  --bg-card: rgba(255, 255, 255, .02);
-  --bg-sunken: rgba(0, 0, 0, .22);
-  --bg-field: rgba(0, 0, 0, .2);
-  --bg-toast-danger: rgba(60, 24, 30, .96);
-  --border: rgba(255, 255, 255, 0.12);
-  --border-soft: rgba(255, 255, 255, .07);
+  --bg-app: #ffffff;
+  --bg-elevated: #ffffff;
+  --bg-bar: rgba(255, 255, 255, 0.78);
+  --bg-menu: rgba(255, 255, 255, 0.97);
+  --bg-hover: rgba(0, 0, 0, 0.05);
+  --bg-input: rgba(0, 0, 0, 0.04);
+  --bg-chip: rgba(0, 0, 0, .06);
+  --bg-chip-hover: rgba(0, 0, 0, .12);
+  --bg-card: rgba(0, 0, 0, .02);
+  --bg-sunken: rgba(0, 0, 0, .06);
+  --bg-field: rgba(0, 0, 0, .05);
+  --bg-toast-danger: rgba(255, 240, 242, .97);
+  --border: rgba(0, 0, 0, 0.12);
+  --border-soft: rgba(0, 0, 0, .08);
   /* 分隔线：只在层级交接处做淡收边，层次主要靠侧栏底色差表达 */
-  --separator: rgba(0, 0, 0, .14);
-  --border-danger: rgba(255, 107, 107, 0.35);
-  --overlay: rgba(0, 0, 0, .55);
-  --shadow: rgba(0, 0, 0, .45);
+  --separator: rgba(0, 0, 0, .08);
+  --border-danger: rgba(215, 0, 21, 0.3);
+  --overlay: rgba(0, 0, 0, .35);
+  --shadow: rgba(0, 0, 0, .16);
 }
 
 * { box-sizing: border-box; }
@@ -67,8 +67,8 @@ button, input { font: inherit; }
 .app {
   display: flex; height: 100vh; overflow: hidden;
   background-color: var(--bg-app);
-  /* 轻微暗角增加一点层次，避免纯色背景过于平板 */
-  background-image: radial-gradient(circle at center, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, .28) 100%);
+  /* 极淡的暗角增加一点层次，避免纯白背景过于平板 */
+  background-image: radial-gradient(circle at center, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, .03) 100%);
 }
 @media (prefers-reduced-motion: reduce) {
   .app, .aside, .toolbar, .player { transition: none; }
@@ -81,7 +81,7 @@ button, input { font: inherit; }
   display: flex; flex-direction: column;
   padding: 22px 10px 12px;
   /* 侧栏比内容区略暗一档，靠色差分层；分割线只做收边 */
-  background: rgba(0, 0, 0, .12);
+  background: rgba(0, 0, 0, .035);
   border-right: 1px solid var(--separator);
 }
 .brand {
@@ -96,7 +96,7 @@ button, input { font: inherit; }
   font-family: "Space Grotesk Brand", -apple-system, BlinkMacSystemFont, sans-serif;
   font-weight: 600;
   letter-spacing: .01em;
-  background: linear-gradient(135deg, #ffd6d1 0%, #f2968c 40%, #df635c 72%, #c74646 100%);
+  background: linear-gradient(135deg, #d7002f 0%, #fa2d48 55%, #ff6b7d 100%);
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
@@ -117,8 +117,6 @@ button, input { font: inherit; }
 .nav-item.active { color: var(--primary-text); background: var(--primary-alpha); }
 /* 图标 16px 配 14px 文字：更贴近文字，视觉上不会再压过标题 */
 .nav-icon { width: 16px; height: 16px; flex: none; }
-/* 设置固定在侧栏底部：纯图标按钮，与上方菜单图标列左对齐，额外留一点与播放条的距离 */
-.aside-settings { width: 40px; padding: 0 12px; margin-bottom: 6px; }
 /* 「我喜欢的音乐」右侧快捷播放：悬停或键盘聚焦时出现 */
 .nav-row { position: relative; display: flex; align-items: center; }
 .nav-action {
@@ -171,7 +169,7 @@ button, input { font: inherit; }
   margin-left: auto; width: 32px; height: 32px; border-radius: 8px;
   display: flex; align-items: center; justify-content: center;
   /* 设置是次要入口：弱化显示，悬停和点击都不改变颜色与背景 */
-  color: var(--font-label); opacity: .6; cursor: pointer;
+  color: var(--font-label); opacity: .75; cursor: pointer;
 }
 .toolbar-icon .icon { width: 18px; height: 18px; }
 .search input {
@@ -207,7 +205,7 @@ button, input { font: inherit; }
   display: inline-flex; align-items: center;
   padding: 0 5px; margin-left: 5px;
   border: 0; background: none; font-family: inherit;
-  color: var(--font-label); opacity: .3;
+  color: var(--font-label); opacity: .45;
   cursor: pointer; transition: color .3s, opacity .3s;
 }
 .history-clear:hover { color: var(--primary-text); opacity: .8; }
@@ -499,9 +497,6 @@ button, input { font: inherit; }
 .lx-check-status { margin-left: 5px; color: var(--primary-text); font-size: var(--fs-12); }
 /* 未启用的音源：状态同样显示出来，但用弱化色，和正在使用的那一个区分开 */
 .lx-check-status.off { color: var(--font-muted); }
-.lx-btn-primary { background: var(--primary); border-color: var(--primary); color: var(--text-on-primary); }
-.lx-btn-primary:hover { border-color: var(--primary); filter: brightness(1.08); }
-
 .lx-btn, .setting .lx-btn {
   border: 1px solid var(--border); border-radius: 4px;
   padding: 4px 10px; font-size: var(--fs-12);
@@ -509,6 +504,8 @@ button, input { font: inherit; }
 }
 .lx-btn:hover, .setting .lx-btn:hover { border-color: var(--primary); }
 .lx-btn:disabled { opacity: .45; cursor: default; }
+.lx-btn-primary, .setting .lx-btn-primary { background: var(--primary); border-color: var(--primary); color: var(--text-on-primary); }
+.lx-btn-primary:hover, .setting .lx-btn-primary:hover { border-color: var(--primary); filter: brightness(1.08); }
 /* 全站按钮统一键盘焦点与禁用指针 */
 button:focus-visible { outline: 1px solid var(--primary); outline-offset: 2px; }
 button:disabled { cursor: default; }
@@ -632,7 +629,7 @@ dialog.lx-modal::backdrop { background: var(--overlay); }
   -webkit-backdrop-filter: blur(20px) saturate(115%);
   backdrop-filter: blur(20px) saturate(115%);
 }
-.player-idle { opacity: .72; }
+.player-idle .bar-main { opacity: .72; }
 /* 底栏：左侧信息、中间控制键绝对居中、右侧功能键，避免受两侧宽度影响 */
 .player-inner {
   position: relative; display: flex; align-items: center; gap: 14px;
@@ -685,16 +682,19 @@ dialog.lx-modal::backdrop { background: var(--overlay); }
   width: 12px; height: 12px; border-radius: 50%;
   background: var(--font); border: none;
 }
-.volume-range:hover::-webkit-slider-thumb { background: #fff; }
+.volume-range:hover::-webkit-slider-thumb { background: var(--primary); }
 .bar-btn {
   position: relative;
   width: 30px; height: 30px; display: flex; align-items: center; justify-content: center;
   border: none; background: transparent; color: var(--font);
   cursor: pointer; transition: color .1s;
 }
-.bar-btn .icon { width: 24px; height: 24px; opacity: .65; transition: opacity .1s; }
-.bar-btn:hover .icon { opacity: .9; }
+.bar-btn .icon { width: 24px; height: 24px; opacity: .75; transition: opacity .1s; }
+.bar-btn:hover:not(:disabled) .icon { opacity: .95; }
 .bar-btn:active .icon { opacity: 1; }
+.bar-btn:disabled { cursor: default; }
+.bar-btn:disabled .icon { opacity: .3; }
+.bar-btn:disabled::after { display: none; }
 .bar-btn.fav:hover { color: var(--love); }
 .bar-btn.fav.active { color: var(--love); }
 /* 悬停提示：原生 title 在 WebView 里要停留 1 秒以上才出现，这里用纯 CSS 立即显示 */
@@ -749,13 +749,16 @@ dialog.lx-modal::backdrop { background: var(--overlay); }
   border: none; background: transparent; color: var(--font);
   cursor: pointer; padding: 0;
 }
-.controls .icon { width: 30px; height: 30px; opacity: .65; transition: opacity .1s; }
-.controls button:hover .icon { opacity: .9; }
-.controls button:active .icon { opacity: 1; }
+.controls .icon { width: 30px; height: 30px; opacity: .75; transition: opacity .1s; }
+.controls button:hover:not(:disabled) .icon { opacity: .9; }
+.controls button:active:not(:disabled) .icon { opacity: 1; }
+.controls button:disabled { cursor: default; }
+.controls button:disabled .icon { opacity: .3; }
+.controls button:disabled::after { display: none; }
 .controls .main-control { color: var(--font); }
 /* 播放键略作强调，但不至于压过其他按钮 */
 .controls .main-control .icon { width: 30px; height: 30px; opacity: .8; }
-.controls .main-control:hover .icon { opacity: 1; }
+.controls .main-control:hover:not(:disabled) .icon { opacity: 1; }
 
 /* 顶部全宽进度条：原生 range 负责交互，视觉线贴在播放条顶边，与分隔线重合 */
 .player-progress { position: absolute; left: 0; right: 0; top: 0; height: 10px; z-index: 6; --pct: 0%; }
@@ -817,7 +820,7 @@ dialog.lx-modal::backdrop { background: var(--overlay); }
     radial-gradient(circle at 35% 28%, rgba(255, 255, 255, .07), transparent 55%),
     repeating-radial-gradient(circle at center, rgba(255, 255, 255, .05) 0 1px, transparent 1px 5px),
     radial-gradient(circle at center, #28292e 0%, #151619 55%, #0d0e10 100%);
-  box-shadow: 0 18px 40px rgba(0, 0, 0, .45), inset 0 0 0 1px rgba(255, 255, 255, .05);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, .22), inset 0 0 0 1px rgba(255, 255, 255, .05);
   /* 暂停时冻结在当前角度，恢复播放继续转 */
   animation: disc-spin 16s linear infinite;
   animation-play-state: paused;
@@ -826,7 +829,7 @@ dialog.lx-modal::backdrop { background: var(--overlay); }
 .disc-cover {
   width: 62%; height: 62%; border-radius: 50%;
   object-fit: cover; display: block;
-  box-shadow: 0 0 0 6px rgba(0, 0, 0, .55), 0 2px 10px rgba(0, 0, 0, .5);
+  box-shadow: 0 0 0 6px rgba(0, 0, 0, .45), 0 2px 10px rgba(0, 0, 0, .35);
 }
 .disc-cover.placeholder {
   display: grid; place-items: center;

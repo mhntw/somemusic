@@ -50,7 +50,7 @@ export const WORKER_NET = `
       return { body: body.toString(), headers: headers }
     }
     if (typeof FormData !== 'undefined' && body instanceof FormData) {
-      var boundary = '----AnyMusicForm' + Date.now().toString(16)
+      var boundary = '----SomeMusicForm' + Date.now().toString(16)
       var parts = []
       body.forEach(function (value, key) {
         // 文件项是 File/Blob，转成字符串会变成 "[object File]"，必须明确拒绝

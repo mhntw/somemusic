@@ -361,9 +361,9 @@ test('migrateStorage 首次运行写入当前版本，重复执行保持幂等',
   }
   try {
     migrateStorage()
-    assert.equal(store.get('any-music-storage-version'), String(STORAGE_VERSION))
+    assert.equal(store.get('some-music-storage-version'), String(STORAGE_VERSION))
     migrateStorage()
-    assert.equal(store.get('any-music-storage-version'), String(STORAGE_VERSION))
+    assert.equal(store.get('some-music-storage-version'), String(STORAGE_VERSION))
   } finally {
     globalThis.localStorage = originalStorage
   }
