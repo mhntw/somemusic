@@ -117,6 +117,22 @@ button, input { font: inherit; }
 .nav-item.active { color: var(--primary-text); background: var(--primary-alpha); }
 /* 图标 16px 配 14px 文字：更贴近文字，视觉上不会再压过标题 */
 .nav-icon { width: 16px; height: 16px; flex: none; }
+/* 设置固定在侧栏底部：纯图标按钮，与上方菜单图标列左对齐，额外留一点与播放条的距离 */
+.aside-settings { width: 40px; padding: 0 12px; margin-bottom: 6px; }
+/* 「我喜欢的音乐」右侧快捷播放：悬停或键盘聚焦时出现 */
+.nav-row { position: relative; display: flex; align-items: center; }
+.nav-action {
+  position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+  width: 22px; height: 22px; padding: 0;
+  display: grid; place-items: center;
+  appearance: none; border: 0; border-radius: 6px; background: transparent;
+  color: var(--font-muted); cursor: pointer;
+  opacity: 0; pointer-events: none; transition: opacity .15s, color .15s, background .15s;
+}
+.nav-row:hover .nav-action,
+.nav-action:focus-visible { opacity: 1; pointer-events: auto; }
+.nav-action:hover { color: var(--font); background: var(--bg-hover); }
+.nav-action .icon { width: 15px; height: 15px; }
 
 /* 底部让出播放条高度：内容区自然停在底栏上沿，不需要各页面自己留白 */
 .workspace { flex: 1; min-width: 0; min-height: 0; margin-left: 168px; padding-bottom: 70px; display: flex; flex-direction: column; }

@@ -3,9 +3,11 @@
 defineProps({
   activeNav: { type: String, default: 'search' },
   listTab: { type: String, default: 'temp' },
+  // 有喜欢的歌曲时才显示右侧快捷播放按钮
+  canPlayFavorite: { type: Boolean, default: false },
 })
 
-const emit = defineEmits(['search', 'list', 'settings', 'dismiss'])
+const emit = defineEmits(['search', 'list', 'settings', 'play-favorite', 'dismiss'])
 </script>
 
 <template>
@@ -23,15 +25,27 @@ const emit = defineEmits(['search', 'list', 'settings', 'dismiss'])
         <svg class="icon nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-compass" /></svg>
         发现音乐
       </button>
-      <button
-        type="button"
-        class="nav-item"
-        :class="{ active: activeNav === 'favorite' && listTab === 'love' }"
-        @click="emit('list', 'love')"
-      >
-        <svg class="icon nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-heart" /></svg>
-        我喜欢的音乐
-      </button>
+      <div class="nav-row">
+        <button
+          type="button"
+          class="nav-item"
+          :class="{ active: activeNav === 'favorite' && listTab === 'love' }"
+          @click="emit('list', 'love')"
+        >
+          <svg class="icon nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-heart" /></svg>
+          我喜欢的音乐
+        </button>
+        <button
+          v-if="canPlayFavorite"
+          type="button"
+          class="nav-action"
+          aria-label="播放我喜欢的音乐"
+          title="播放我喜欢的音乐"
+          @click="emit('play-favorite')"
+        >
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-play-line" /></svg>
+        </button>
+      </div>
       <button
         type="button"
         class="nav-item"
@@ -50,15 +64,17 @@ const emit = defineEmits(['search', 'list', 'settings', 'dismiss'])
         <svg class="icon nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-download" /></svg>
         下载列表
       </button>
-      <button
-        type="button"
-        class="nav-item"
-        :class="{ active: activeNav === 'setting' }"
-        @click="emit('settings')"
-      >
-        <svg class="icon nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-setting" /></svg>
-        设置
-      </button>
     </nav>
+    <!-- 设置固定在侧栏底部：只留图标，与内容导航分开 -->
+    <button
+      type="button"
+      class="nav-item aside-settings"
+      :class="{ active: activeNav === 'setting' }"
+      aria-label="设置"
+      title="设置"
+      @click="emit('settings')"
+    >
+      <svg class="icon nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-setting" /></svg>
+    </button>
   </aside>
 </template>

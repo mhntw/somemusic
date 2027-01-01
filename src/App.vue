@@ -283,7 +283,7 @@ function goHome() {
   resetToHome()
 }
 
-// 设置入口在侧栏导航里（Android 无侧栏，用顶栏齿轮）；进入时记住来源页，返回时回到原处
+// 设置入口固定在侧栏底部（Android 无侧栏，用顶栏齿轮）；进入时记住来源页，返回时回到原处
 let settingsBack = 'search'
 function openSettings() {
   if (activeNav.value !== 'setting') settingsBack = activeNav.value
@@ -1107,9 +1107,11 @@ onMounted(async () => {
       v-if="!IS_ANDROID"
       :active-nav="activeNav"
       :list-tab="listTab"
+      :can-play-favorite="favorites.length > 0"
       @search="openSearch"
       @list="openList"
       @settings="openSettings"
+      @play-favorite="play(0, favorites)"
       @dismiss="onSidebarDismiss"
     />
 
