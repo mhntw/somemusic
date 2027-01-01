@@ -5,7 +5,7 @@ defineProps({
   listTab: { type: String, default: 'temp' },
 })
 
-const emit = defineEmits(['search', 'list', 'dismiss'])
+const emit = defineEmits(['search', 'list', 'settings', 'dismiss'])
 </script>
 
 <template>
@@ -48,16 +48,16 @@ const emit = defineEmits(['search', 'list', 'dismiss'])
         @click="emit('list', 'downloads')"
       >
         <svg class="icon nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-download" /></svg>
-        下载管理
+        下载列表
       </button>
       <button
         type="button"
         class="nav-item"
-        :class="{ active: activeNav === 'favorite' && listTab === 'local' }"
-        @click="emit('list', 'local')"
+        :class="{ active: activeNav === 'setting' }"
+        @click="emit('settings')"
       >
-        <svg class="icon nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-folder" /></svg>
-        本地音乐
+        <svg class="icon nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-setting" /></svg>
+        设置
       </button>
     </nav>
   </aside>

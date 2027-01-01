@@ -1,9 +1,6 @@
-use serde_json::json;
-use std::collections::HashSet;
 use std::io::Write;
-use std::sync::Mutex;
-use std::time::{Duration, Instant};
-use tauri::{Emitter, Manager, State};
+use std::time::Duration;
+use tauri::Manager;
 
 use crate::{ensure_main, http_client};
 
@@ -31,49 +28,11 @@ fn split_file_name(raw: &str) -> (String, String) {
     }
 }
 
-// 正在下载的任务取消标记，key 为本次下载的 taskId（每次重试都会换新）
-#[derive(Default)]
-pub(crate) struct DownloadCancelState {
-    tasks: Mutex<HashSet<String>>,
-}
-
-/// 下载任务结束时自动移除取消标记，保证任何返回路径都不会残留 taskId
-struct CancelTaskGuard<'a> {
-    tasks: &'a Mutex<HashSet<String>>,
-    task_id: String,
-}
-
-impl Drop for CancelTaskGuard<'_> {
-    fn drop(&mut self) {
-        if let Ok(mut tasks) = self.tasks.lock() {
-            tasks.remove(&self.task_id);
-        }
-    }
-}
-
-#[tauri::command]
-pub fn cancel_download(
-    window: tauri::Window,
-    task_id: String,
-    state: State<'_, DownloadCancelState>,
-) -> Result<(), String> {
-    ensure_main(&window)?;
-    let mut tasks = state.tasks.lock().map_err(|_| "取消下载失败".to_string())?;
-    // 取消尚未开始的任务时没有对应的下载流程来清理，限制集合规模避免无限增长
-    if tasks.len() > 256 {
-        tasks.clear();
-    }
-    tasks.insert(task_id);
-    Ok(())
-}
-
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn download_music(
     app: tauri::AppHandle,
     window: tauri::Window,
-    state: State<'_, DownloadCancelState>,
-    task_id: String,
     url: String,
     file_name: String,
     dir: Option<String>,
@@ -84,12 +43,6 @@ pub async fn download_music(
     album: Option<String>,
 ) -> Result<String, String> {
     ensure_main(&window)?;
-    // 这里不能把 task_id 写进取消集合：集合里的条目表示“已请求取消”，
-    // 写入后下载循环会立刻判定为已取消，导致任务刚创建就被自动取消。
-    let _cancel_guard = CancelTaskGuard {
-        tasks: &state.tasks,
-        task_id: task_id.clone(),
-    };
     if !(url.starts_with("http://") || url.starts_with("https://")) {
         return Err("下载地址不合法".to_string());
     }
@@ -120,8 +73,7 @@ pub async fn download_music(
         return Err(format!("下载失败：HTTP {}", response.status().as_u16()));
     }
 
-    let total = response.content_length().unwrap_or(0);
-    // 用 create_new 原子占用文件名，避免并发下载同名歌曲互相覆盖
+    // 用 create_new 原子占用文件名，避免重复下载同名歌曲互相覆盖
     let mut path = dir.join(format!("{stem}{ext}"));
     let mut index = 1;
     let mut file = loop {
@@ -138,48 +90,13 @@ pub async fn download_music(
             Err(err) => return Err(format!("创建文件失败：{err}")),
         }
     };
-    let mut received: u64 = 0;
-    let mut last_progress_at = Instant::now();
     let mut failure: Option<String> = None;
-    let is_cancelled = || {
-        state
-            .tasks
-            .lock()
-            .map(|tasks| tasks.contains(&task_id))
-            .unwrap_or(false)
-    };
     loop {
-        if is_cancelled() {
-            failure = Some("已取消".to_string());
-            break;
-        }
-        // chunk() 可能长时间阻塞（服务端 stalled），用短周期轮询让取消能及时生效
-        let chunk = tokio::select! {
-            result = response.chunk() => result,
-            _ = tokio::time::sleep(Duration::from_millis(200)) => {
-                if is_cancelled() {
-                    failure = Some("已取消".to_string());
-                    break;
-                }
-                continue;
-            }
-        };
-        match chunk {
+        match response.chunk().await {
             Ok(Some(chunk)) => {
                 if let Err(err) = file.write_all(&chunk) {
                     failure = Some(format!("写入文件失败：{err}"));
                     break;
-                }
-                received += chunk.len() as u64;
-                // 每个 chunk 都发事件会让大文件产生上千次 IPC 和界面重渲染，
-                // 这里按 200ms 节流，最后一块仍然补发一次，保证百分比能到 100
-                let finished = total > 0 && received >= total;
-                if finished || last_progress_at.elapsed() >= Duration::from_millis(200) {
-                    last_progress_at = Instant::now();
-                    let _ = app.emit(
-                        "download-progress",
-                        json!({ "taskId": task_id, "received": received, "total": total }),
-                    );
                 }
             }
             Ok(None) => break,
@@ -195,9 +112,6 @@ pub async fn download_music(
         }
     }
     drop(file);
-    if let Ok(mut tasks) = state.tasks.lock() {
-        tasks.remove(&task_id);
-    }
     // 下载中断时删掉半截文件，避免下次重试生成“(1)”副本
     if let Some(err) = failure {
         let _ = std::fs::remove_file(&path);

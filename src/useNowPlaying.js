@@ -75,7 +75,6 @@ export function useNowPlaying(options = {}) {
     currentCover,
     currentFallbackInfo,
     currentSourceLabel,
-    currentLyric,
     lyricStageRef,
     progressPercent,
     playModeInfo,

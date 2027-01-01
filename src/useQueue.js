@@ -77,5 +77,5 @@ export function createQueueStore({
     clearPendingRestore()
   }
 
-  return { saveQueue, restoreQueue, clearPendingRestore, keepRestoreFor, pendingRestore, applyRestoreTime }
+  return { saveQueue, restoreQueue, keepRestoreFor, pendingRestore, applyRestoreTime }
 }

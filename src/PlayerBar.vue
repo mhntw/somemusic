@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed } from 'vue'
 import { formatTime } from './utils'
 
 // 底栏播放器：只负责展示与转发操作，播放状态与解析逻辑仍在 App.vue / usePlayer 里。
@@ -38,20 +38,6 @@ const currentTime = computed(() => props.time.currentTime.value)
 const duration = computed(() => props.time.duration.value)
 const progressPercent = computed(() => props.time.progressPercent.value)
 
-// 点亮喜欢时给一次反馈：红心弹一下 + 一圈扩散；取消喜欢不播放
-const burst = ref(false)
-let burstTimer = null
-watch(
-  () => props.favorite,
-  (now, before) => {
-    if (!now || before) return
-    clearTimeout(burstTimer)
-    burst.value = true
-    burstTimer = setTimeout(() => {
-      burst.value = false
-    }, 560)
-  },
-)
 </script>
 
 <template>
@@ -101,13 +87,12 @@ watch(
         <button
           type="button"
           class="bar-btn fav"
-          :class="{ active: favorite, burst }"
+          :class="{ active: favorite }"
           :aria-label="favorite ? '取消喜欢' : '喜欢'"
           :data-tip="favorite ? '取消喜欢' : '喜欢'"
           @click="emit('toggle-favorite')"
         >
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use :href="favorite ? '#icon-heart-solid' : '#icon-heart'" /></svg>
-          <span v-if="burst" class="heart-burst" aria-hidden="true"></span>
         </button>
         <button type="button" class="bar-btn" :aria-label="`播放模式：${mode.label}`" :data-tip="mode.label" @click.stop="emit('cycle-mode')">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use :href="mode.icon" /></svg>

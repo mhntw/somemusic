@@ -67,8 +67,14 @@ export function useLibrary(options = {}) {
   function saveSearchHistory() {
     saveJson(searchHistoryKey, searchHistory.value)
   }
+  // 最近播放每次切歌都会变化，防抖写入避免连续同步序列化写盘
+  let tempListSaveTimer = 0
   function saveTempList() {
-    saveJson(tempListKey, tempList.value)
+    if (tempListSaveTimer) return
+    tempListSaveTimer = setTimeout(() => {
+      tempListSaveTimer = 0
+      saveJson(tempListKey, tempList.value)
+    }, 300)
   }
   // 最近播放：每次成功播放记录一条，最新在前，按来源+id 去重，最多 100 条
   function addRecentTrack(track) {

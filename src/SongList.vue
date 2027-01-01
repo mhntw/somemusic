@@ -9,8 +9,6 @@ defineProps({
   albumLink: { type: Boolean, default: false },
   // 是否显示 B 站来源标签（搜索结果页使用）
   showSourceTag: { type: Boolean, default: false },
-  // 已失效的曲目 id 集合（本地列表传入），仅用于标记，不影响播放逻辑
-  missing: { type: Object, default: () => new Set() },
   // 统计文字（如「共 12 首」）。传入或提供 actions 插槽时，表头上方渲染工具条，
   // 让「统计 + 表头 + 行」成为列表的固定结构，调用方不需要自己拼
   summary: { type: String, default: '' },
@@ -52,8 +50,7 @@ function onRowDblClick(track, index) {
       v-for="(track, index) in tracks"
       :key="`${track.source}:${track.id}`"
       class="track song-row list-row"
-      :class="{ active: current && current.source === track.source && current.id === track.id, missing: missing.has(track.id) }"
-      :title="missing.has(track.id) ? '文件已不在原位置，可从右键菜单从列表移除' : null"
+      :class="{ active: current && current.source === track.source && current.id === track.id }"
       @click="onRowClick(track, index)"
       @dblclick="onRowDblClick(track, index)"
       @contextmenu.prevent.stop="$emit('menu', $event, track, index)"
@@ -62,7 +59,6 @@ function onRowDblClick(track, index) {
       <span class="col-name" :class="{ 'has-snippet': track.snippet }">
         <span class="name-text">{{ track.name }}</span>
         <span v-if="showSourceTag && track.source === 'bili'" class="source-tag">B站</span>
-        <span v-if="missing.has(track.id)" class="source-tag missing-tag">文件缺失</span>
         <span v-if="track.snippet" class="name-snippet" :title="track.snippet">{{ track.snippet }}</span>
       </span>
       <span

@@ -23,26 +23,25 @@
   --fs-20: 20px;
   --fs-24: 24px;
   --fs-30: 30px;
-  --fs-44: 44px;
-  /* 语义色板：改动这里即可整体换肤 */
-  --primary: #6d58f0;
-  --primary-text: #9a8bff;
-  --primary-alpha: rgba(109, 88, 240, 0.16);
-  --love: #ff4d6d;
-  --success: #43c48a;
+  /* 固定深色主题：中性深黑底 + 暗红强调色，改动这里即可整体换肤 */
+  --primary: #b53535;
+  --primary-text: #e87373;
+  --primary-alpha: rgba(181, 53, 53, 0.2);
+  --love: #ff5c7a;
   --danger: #ffb4b4;
-  --font: #d7dbe8;
-  --font-label: #a6acc2;
-  --font-muted: #939db6;
+  --font: #e2e4e9;
+  --font-label: #a9adb7;
+  --font-muted: #8b8f99;
   --text-on-primary: #fff;
-  --bg-app: #1a1c22;
-  --bg-elevated: #232634;
-  --bg-hover: rgba(255, 255, 255, 0.09);
+  --bg-app: #121316;
+  --bg-elevated: #1c1d21;
+  --bg-bar: rgba(18, 19, 22, 0.66);
+  --bg-menu: rgba(28, 29, 33, 0.97);
+  --bg-hover: rgba(255, 255, 255, 0.08);
   --bg-input: rgba(255, 255, 255, 0.04);
   --bg-chip: rgba(255, 255, 255, .07);
   --bg-chip-hover: rgba(255, 255, 255, .14);
   --bg-card: rgba(255, 255, 255, .02);
-  --bg-track: rgba(255, 255, 255, .1);
   --bg-sunken: rgba(0, 0, 0, .22);
   --bg-field: rgba(0, 0, 0, .2);
   --bg-toast-danger: rgba(60, 24, 30, .96);
@@ -67,10 +66,9 @@ button, input { font: inherit; }
 
 .app {
   display: flex; height: 100vh; overflow: hidden;
-  background-color: var(--bg-color, #1a1c22);
-  /* 轻微暗角即可，避免四周压成黑色后和封面色脱节 */
+  background-color: var(--bg-app);
+  /* 轻微暗角增加一点层次，避免纯色背景过于平板 */
   background-image: radial-gradient(circle at center, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, .28) 100%);
-  transition: background-color 1s ease;
 }
 @media (prefers-reduced-motion: reduce) {
   .app, .aside, .toolbar, .player { transition: none; }
@@ -98,7 +96,7 @@ button, input { font: inherit; }
   font-family: "Space Grotesk Brand", -apple-system, BlinkMacSystemFont, sans-serif;
   font-weight: 600;
   letter-spacing: .01em;
-  background: linear-gradient(135deg, #d3c8ff 0%, #9a8bff 40%, #7d6bff 72%, #6d8bff 100%);
+  background: linear-gradient(135deg, #ffd6d1 0%, #f2968c 40%, #df635c 72%, #c74646 100%);
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
@@ -172,7 +170,6 @@ button, input { font: inherit; }
 }
 .search input:focus { border-color: var(--primary); }
 .search input::placeholder { color: var(--font-muted); }
-/* 搜索联想：挂在输入框下方，只展示本地数据 */
 .search button {
   border: none; border-radius: 4px; padding: 7px 18px;
   background: var(--primary); color: var(--text-on-primary); cursor: pointer; font-size: var(--fs-13);
@@ -213,78 +210,6 @@ button, input { font: inherit; }
 }
 .history-chip:hover { background: var(--bg-chip-hover); }
 .history-chip:active { background: var(--primary-alpha); }
-/* 搜索首页 · 私人FM：标题在卡片外上方，封面不被遮挡 */
-.guess-title {
-  flex: none;
-  margin: 16px 15px 0;
-  font-size: var(--fs-14); font-weight: 400; color: var(--font-label);
-}
-.guess-card {
-  position: relative; flex: none;
-  display: block; width: calc(100% - 30px);
-  /* 保持 4:1，让四张封面各自接近正方形，完整显示不被横向裁切 */
-  aspect-ratio: 4 / 1; height: auto;
-  margin: 10px 15px 0; padding: 0;
-  border: 1px solid var(--border); border-radius: 8px;
-  overflow: hidden; background: linear-gradient(135deg, #2a2e3a, #1e2028 55%, #232634); cursor: pointer;
-}
-.guess-covers { position: absolute; inset: 0; display: flex; gap: 2px; background: var(--bg-sunken); transition: filter .2s; }
-/* 悬停时封面轻微提亮，配合播放指针提示可点击播放 */
-.guess-card:not(:disabled):hover .guess-covers { filter: brightness(1.06); }
-.guess-tile { position: relative; flex: 1 1 0; min-width: 0; background-size: cover; background-position: center; }
-.guess-tile img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
-.guess-play {
-  position: absolute; left: 50%; top: 50%;
-  width: 48px; height: 48px;
-  transform: translate(-50%, -50%);
-  display: grid; place-items: center;
-  border-radius: 50%;
-  background: rgba(0, 0, 0, .4);
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
-  color: #fff;
-  /* 默认只显示封面，悬停或键盘聚焦时显示播放键 */
-  opacity: 0;
-  transition: opacity .2s, background-color .2s;
-}
-.guess-card:not(:disabled):hover .guess-play,
-.guess-card:focus-visible .guess-play { opacity: 1; }
-.guess-card:disabled .guess-play { display: none; }
-.guess-play .icon { width: 18px; height: 18px; }
-.guess-card:disabled { cursor: default; }
-/* 私人FM正在播放：底部渐变 + 半透明胶囊，保证在拼图封面上清晰可读 */
-.guess-card.is-active { cursor: default; }
-.guess-playing {
-  position: absolute; left: 0; right: 0; bottom: 0;
-  display: flex; align-items: center; justify-content: center;
-  height: 38px;
-  background: linear-gradient(to top, rgba(0, 0, 0, .5), transparent);
-  pointer-events: none;
-}
-.guess-playing-pill {
-  display: inline-flex; align-items: center; gap: 7px;
-  height: 24px; padding: 0 12px;
-  border-radius: 999px;
-  background: rgba(0, 0, 0, .4);
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
-  color: #fff; font-size: var(--fs-12); letter-spacing: .5px;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, .5);
-}
-.guess-bars { display: inline-flex; align-items: flex-end; gap: 2px; }
-.guess-bars i {
-  width: 3px; height: 9px;
-  border-radius: 2px;
-  background: #fff;
-  transform-origin: bottom;
-  animation: guess-eq .9s ease-in-out infinite;
-}
-.guess-bars i:nth-child(2) { height: 14px; animation-delay: .15s; }
-.guess-bars i:nth-child(3) { height: 7px; animation-delay: .3s; }
-@keyframes guess-eq {
-  0%, 100% { transform: scaleY(.5); }
-  50% { transform: scaleY(1); }
-}
 .blank-label { flex: 1; display: flex; align-items: center; justify-content: center; }
 .blank-label p { margin: 0; font-size: var(--fs-24); color: var(--font-label); text-align: center; }
 
@@ -313,19 +238,6 @@ button, input { font: inherit; }
 /* 清空是破坏性操作：用文字按钮并和播放全部拉开距离 */
 .temp-clear { margin-left: 4px; }
 .temp-toolbar > .temp-clear { margin-left: auto; }
-/* 搜索结果来自哪个平台（一次搜索同源），跟在「共 N 首」后面 */
-.search-source { margin-left: 6px; color: var(--font-muted); }
-/* 本地列表：搜索与排序并入顶部工具栏，窄窗口允许换行 */
-.local-toolbar { justify-content: flex-start; flex-wrap: wrap; gap: 8px 12px; padding-bottom: 10px; }
-.local-tools { display: flex; align-items: center; gap: 8px; flex: 0 1 360px; min-width: 0; }
-/* 与其他页面工具栏的按钮同高，保证本地页打开队列时首行仍与列表对齐 */
-.local-tools .lx-input { height: 26px; padding: 0 8px; }
-.local-search { flex: 1 1 auto; width: auto; min-width: 120px; }
-.local-sort { flex: 0 0 104px; width: 104px; padding-right: 4px; }
-.local-count { flex: none; white-space: nowrap; }
-.local-missing { flex: none; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; color: var(--danger); }
-.local-missing-clear { padding: 0; color: var(--danger); }
-.local-toolbar .temp-actions { flex: none; margin-left: auto; }
 
 .download-list { list-style: none; margin: 0; padding: 0; }
 .download-item {
@@ -345,23 +257,7 @@ button, input { font: inherit; }
   margin-top: 3px; font-size: var(--fs-11); color: var(--font-label);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.download-state { flex: none; width: 220px; display: flex; align-items: center; gap: 10px; }
-.download-bar {
-  flex: 1; height: 4px; border-radius: 2px;
-  background: var(--bg-track); overflow: hidden;
-}
-.download-bar span {
-  display: block; height: 100%; width: 0;
-  background: var(--primary); transition: width .2s;
-}
-.download-bar span.done { background: var(--success); }
-.download-bar span.error { background: var(--danger); }
-.download-text {
-  flex: none; max-width: 110px; font-size: var(--fs-11); color: var(--font-label);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.download-text.error { color: var(--danger); }
-/* 已下载任务：悬停显示文件夹按钮，点击在系统文件管理器中定位 */
+/* 已下载记录：悬停显示文件夹按钮，点击在系统文件管理器中定位 */
 .download-reveal {
   flex: none; width: 22px; height: 22px; padding: 0;
   display: grid; place-items: center;
@@ -385,15 +281,6 @@ button, input { font: inherit; }
 
 .download-remove:hover { color: var(--love); }
 .download-remove .icon { width: 9px; height: 9px; }
-
-/* 下载任务的重试/取消文字按钮 */
-.download-action {
-  flex: none; padding: 2px 4px;
-  border: none; background: none; color: var(--font-label);
-  font-size: var(--fs-11); cursor: pointer;
-}
-.download-action:hover { color: var(--primary-text); text-decoration: underline; }
-
 
 .search-pager {
   flex: none;
@@ -432,7 +319,7 @@ button, input { font: inherit; }
   position: fixed; z-index: 70;
   width: 20px; height: 20px;
   margin: -10px 0 0 10px;
-  color: var(--primary);
+  color: var(--primary-text);
   pointer-events: none;
   animation: queued-mark .9s ease-out forwards;
 }
@@ -449,7 +336,7 @@ button, input { font: inherit; }
   display: grid; place-items: center;
   font-size: var(--fs-30); border-radius: 18px;
   background: var(--primary-alpha);
-  border: 1px solid var(--border); color: var(--primary);
+  border: 1px solid var(--border); color: var(--primary-text);
 }
 .empty h2 { color: var(--font); font-size: var(--fs-16); margin: 0 0 6px; font-weight: 500; }
 .empty p { margin: 0; font-size: var(--fs-12); }
@@ -484,7 +371,7 @@ button, input { font: inherit; }
   display: flex; align-items: center; gap: 12px;
   height: 28px; padding: 0 10px 0 13px;
   border-bottom: 1px solid var(--separator);
-  background: rgb(var(--bg-rgb, 26, 28, 34));
+  background: var(--bg-app);
   color: var(--font-label); font-size: var(--fs-11);
 }
 .result-head .col-name { color: var(--font-label); font-size: var(--fs-11); font-weight: 400; }
@@ -520,11 +407,6 @@ button, input { font: inherit; }
   color: var(--font-label); font-size: var(--fs-11);
 }
 /* 本地文件已移动或删除时的标记 */
-.missing-tag { color: var(--danger); }
-.song-row.missing .name-text,
-.song-row.missing .col-singer,
-.song-row.missing .col-album,
-.song-row.missing .col-time { color: var(--font-muted); }
 .col-singer { flex: 0 0 18%; }
 
 /* 歌手名、专辑名可点击，悬停时给出可点击反馈 */
@@ -542,7 +424,7 @@ button, input { font: inherit; }
 }
 
 .cover { width: 40px; height: 40px; border-radius: 4px; object-fit: cover; background: var(--bg-elevated); flex: none; }
-.cover.placeholder { display: grid; place-items: center; color: var(--primary); font-size: var(--fs-18); }
+.cover.placeholder { display: grid; place-items: center; color: var(--primary-text); font-size: var(--fs-18); }
 .cover-btn { cursor: pointer; }
 
 /* ── 设置页：左侧目录 + 右侧内容 ────────────────────── */
@@ -596,21 +478,6 @@ button, input { font: inherit; }
 .api-row { display: flex; align-items: center; gap: 6px; margin: 0 -8px; padding: 7px 8px; border-radius: 4px; transition: background .15s; }
 .api-row:hover { background: var(--bg-hover); }
 .api-row.active { background: var(--primary-alpha); }
-.lx-check { display: flex; align-items: center; font-size: var(--fs-13); cursor: pointer; }
-.lx-check + .lx-check { margin-top: 10px; }
-.lx-check input { display: none; }
-.lx-check-box {
-  flex: none; position: relative; width: 14px; height: 14px;
-  display: grid; place-items: center; color: var(--primary);
-}
-.lx-check-box::after {
-  content: ''; position: absolute; inset: 0;
-  border: 1px solid var(--font-label); border-radius: 2px;
-  transition: border-color .2s;
-}
-.lx-check input:checked + .lx-check-box::after { border-color: var(--primary); }
-.lx-check-box .icon { width: 14px; height: 14px; border-radius: 2px; transform: scale(0); transition: transform .3s; }
-.lx-check input:checked + .lx-check-box .icon { transform: scale(1); }
 .lx-check-label { flex: auto; margin-left: 5px; line-height: 1.5; }
 .lx-check-desc { margin-left: 5px; font-size: var(--fs-12); color: var(--font-label); }
 .lx-check-status { margin-left: 5px; color: var(--primary-text); font-size: var(--fs-12); }
@@ -652,7 +519,7 @@ dialog.lx-modal::backdrop { background: var(--overlay); }
   position: relative; box-sizing: border-box;
   width: 480px; max-width: 92vw; max-height: 80vh;
   padding: 16px;
-  background: rgba(var(--bg-rgb, 30, 32, 40), .96); border: 1px solid var(--border); border-radius: 6px;
+  background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 6px;
   box-shadow: 0 8px 30px var(--shadow);
 }
 .lx-modal h2 {
@@ -744,9 +611,8 @@ dialog.lx-modal::backdrop { background: var(--overlay); }
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 4;
   height: 70px;
   padding: 0 22px;
-  background: rgba(var(--bg-rgb, 26, 28, 34), .5);
+  background: var(--bg-bar);
   border-top: 1px solid var(--separator);
-  transition: background-color 1s ease;
   -webkit-backdrop-filter: blur(20px) saturate(115%);
   backdrop-filter: blur(20px) saturate(115%);
 }
@@ -772,7 +638,7 @@ dialog.lx-modal::backdrop { background: var(--overlay); }
 .source-hint {
   flex: none; max-width: 38%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   padding: 0 5px; border: 1px solid var(--primary); border-radius: 3px;
-  color: var(--primary); font-size: var(--fs-11); line-height: 1.5;
+  color: var(--primary-text); font-size: var(--fs-11); line-height: 1.5;
 }
 
 /* 悬浮时在进度条上方右侧显示时间：1:23 / 4:00 */
@@ -780,7 +646,7 @@ dialog.lx-modal::backdrop { background: var(--overlay); }
   position: absolute; right: 22px; bottom: calc(100% + 2px); z-index: 7;
   display: flex; gap: 4px;
   padding: 3px 7px; border-radius: 4px;
-  background: rgba(var(--bg-rgb, 26, 28, 34), .92);
+  background: var(--bg-elevated);
   font-size: 10px; line-height: 1; color: var(--font-label); opacity: 0;
   font-variant-numeric: tabular-nums; pointer-events: none;
   transition: opacity .15s;
@@ -815,27 +681,6 @@ dialog.lx-modal::backdrop { background: var(--overlay); }
 .bar-btn:active .icon { opacity: 1; }
 .bar-btn.fav:hover { color: var(--love); }
 .bar-btn.fav.active { color: var(--love); }
-/* 点亮喜欢：红心弹一下 + 一圈红色涟漪，取消喜欢不触发 */
-.bar-btn.fav.burst .icon { animation: heart-pop .42s cubic-bezier(.2, 1.5, .45, 1); }
-.heart-burst {
-  position: absolute; left: 50%; top: 50%;
-  width: 22px; height: 22px; margin: -11px 0 0 -11px;
-  border-radius: 50%; border: 1.5px solid var(--love);
-  pointer-events: none;
-  animation: heart-ring .55s ease-out forwards;
-}
-@keyframes heart-pop {
-  0% { transform: scale(1); }
-  35% { transform: scale(1.35); }
-  100% { transform: scale(1); }
-}
-@keyframes heart-ring {
-  0% { opacity: .7; transform: scale(.55); }
-  100% { opacity: 0; transform: scale(1.9); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .bar-btn.fav.burst .icon, .heart-burst { animation: none; }
-}
 /* 悬停提示：原生 title 在 WebView 里要停留 1 秒以上才出现，这里用纯 CSS 立即显示 */
 [data-tip] { position: relative; }
 [data-tip]::after {
@@ -851,7 +696,7 @@ dialog.lx-modal::backdrop { background: var(--overlay); }
 }
 [data-tip]:hover::after { opacity: 1; transform: translateX(-50%) translateY(0); }
 .bar-btn.fav.active .icon { opacity: 1; }
-.bar-btn.active { color: var(--primary); }
+.bar-btn.active { color: var(--primary-text); }
 .bar-btn.active .icon { opacity: 1; }
 
 /* 歌曲右键菜单 */
@@ -860,7 +705,7 @@ dialog.lx-modal::backdrop { background: var(--overlay); }
   min-width: 148px;
   padding: 4px;
   display: flex; flex-direction: column;
-  background: rgba(var(--bg-rgb, 35, 38, 52), .97);
+  background: var(--bg-menu);
   border: 1px solid var(--border);
   border-radius: 6px;
   box-shadow: 0 8px 24px var(--shadow);
@@ -872,7 +717,7 @@ dialog.lx-modal::backdrop { background: var(--overlay); }
   color: var(--font); font-size: var(--fs-13); text-align: left;
   white-space: nowrap; cursor: pointer;
 }
-.ctx-menu button:hover:not(:disabled) { background: var(--primary-alpha); color: var(--primary); }
+.ctx-menu button:hover:not(:disabled) { background: var(--primary-alpha); color: var(--primary-text); }
 .ctx-menu button:disabled { color: var(--font-muted); cursor: default; }
 
 /* 控制键绝对居中：与左右内容在同一水平线，且不受两侧宽度差影响 */
@@ -939,24 +784,9 @@ dialog.lx-modal::backdrop { background: var(--overlay); }
   box-sizing: border-box;
   padding: 64px clamp(24px, 5vw, 64px) 24px;
   overflow: hidden;
-  background: var(--bg-color, #1a1c22);
+  background: var(--bg-app);
   animation: lyric-stage-in .18s ease-out;
 }
-.lyric-stage-top {
-  position: absolute; top: 16px; left: 24px; right: 24px; z-index: 2;
-  display: flex; align-items: center; justify-content: flex-end;
-  font-size: var(--fs-13); color: var(--font-muted);
-}
-.lyric-stage-collapse {
-  width: 30px; height: 30px;
-  display: grid; place-items: center;
-  appearance: none; border: 0; background: transparent;
-  color: var(--font-muted); cursor: pointer;
-  border-radius: 8px;
-  transition: color .15s, background .15s;
-}
-.lyric-stage-collapse:hover { color: var(--font); background: var(--bg-hover); }
-.lyric-stage-collapse .icon { width: 20px; height: 20px; }
 .lyric-stage-main {
   flex: none; width: min(38%, 360px); min-width: 0;
   display: flex; flex-direction: column; align-items: center;
@@ -970,7 +800,7 @@ dialog.lx-modal::backdrop { background: var(--overlay); }
   background:
     radial-gradient(circle at 35% 28%, rgba(255, 255, 255, .07), transparent 55%),
     repeating-radial-gradient(circle at center, rgba(255, 255, 255, .05) 0 1px, transparent 1px 5px),
-    radial-gradient(circle at center, #26262c 0%, #141417 55%, #0d0d10 100%);
+    radial-gradient(circle at center, #28292e 0%, #151619 55%, #0d0e10 100%);
   box-shadow: 0 18px 40px rgba(0, 0, 0, .45), inset 0 0 0 1px rgba(255, 255, 255, .05);
   /* 暂停时冻结在当前角度，恢复播放继续转 */
   animation: disc-spin 16s linear infinite;

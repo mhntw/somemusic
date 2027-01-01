@@ -305,19 +305,4 @@ export function lyricLineIndex(lines, time, offset = 0.08) {
   return index
 }
 
-// 酷我兜底：同名同歌手优先，其次只要求同名，都没有则返回 null
-export function pickFallbackTrack(list, track) {
-  if (!Array.isArray(list) || !list.length) return null
-  const targetName = normalizeMatchText(track?.name)
-  const targetSinger = normalizeMatchText(track?.singer)
-  return (
-    list.find(item => {
-      if (normalizeMatchText(item.name) !== targetName) return false
-      if (!targetSinger) return true
-      const singer = normalizeMatchText(item.singer)
-      return singer.includes(targetSinger) || targetSinger.includes(singer)
-    }) ||
-    list.find(item => normalizeMatchText(item.name) === targetName) ||
-    null
-  )
-}
+

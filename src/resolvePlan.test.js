@@ -5,6 +5,7 @@ import {
   isDowngradeRetryable,
   preferOnlineRoute,
   qualityAttempts,
+  shouldPrefetchTrack,
 } from './resolvePlan.js'
 
 test('qualityAttempts 高音质失败后降一档重试', () => {
@@ -46,4 +47,24 @@ test('formatResolveFailure 汇总各来源原因', () => {
     formatResolveFailure({ isKw: false, errors: '' }),
     '音源无法播放，未返回可用地址，B站也未匹配到可播放内容',
   )
+})
+
+test('shouldPrefetchTrack 只预热值得提前解析的下一首', () => {
+  const kw = { id: '1', source: 'kw', name: 'a' }
+  const next = { id: '2', source: 'kw', name: 'b' }
+  // 常规情况：下一首与当前不同且没有缓存，值得提前解析
+  assert.equal(shouldPrefetchTrack({ next, current: kw, cached: false, circuitOpen: false }), true)
+  // 队列里只有一个本地文件：不需要解析
+  assert.equal(
+    shouldPrefetchTrack({ next: { id: '2', source: 'local' }, current: kw, cached: false, circuitOpen: false }),
+    false,
+  )
+  // 同一首歌（单曲循环或队列只有一首）：不重复解析
+  assert.equal(shouldPrefetchTrack({ next: kw, current: kw, cached: false, circuitOpen: false }), false)
+  // 已有未过期缓存：不必再请求
+  assert.equal(shouldPrefetchTrack({ next, current: kw, cached: true, circuitOpen: false }), false)
+  // 音源熔断期间提前请求只会白等一次超时
+  assert.equal(shouldPrefetchTrack({ next, current: kw, cached: false, circuitOpen: true }), false)
+  // 队列末尾没有下一首
+  assert.equal(shouldPrefetchTrack({ next: null, current: kw, cached: false, circuitOpen: false }), false)
 })

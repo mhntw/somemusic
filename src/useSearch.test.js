@@ -21,7 +21,6 @@ function setup(request, text = '晴天') {
     hotWords,
     addSearchHistory: value => history.push(value),
     loadHotWords: () => {},
-    loadGuessCovers: () => {},
     request,
   })
   return { ...api, keyword, error, activeNav, history }
@@ -465,6 +464,32 @@ test('歌词：关键词是歌名且有原唱版本时，保留歌名搜索结�
   assert.equal(platformLabel.value, '酷我')
 })
 
+test('歌词：歌名同时出现在歌词里时，保留歌名搜索结果', async () => {
+  const { tracks, platformLabel, search } = setup(
+    async (command, args) => {
+      if (args && args.lyric) {
+        return [
+          { ...song('如果你也听说 (Live)', '茜拉/张远', '04:30', 'wy'), snippet: '如果你也听说 会不会相信我' },
+          { ...song('如果你也听说 (Live版)', '张靓颖/胡彦斌', '04:20', 'wy'), snippet: '如果你也听说 会不会相信我' },
+          { ...song('星星在唱歌', '司南', '03:40', 'wy'), snippet: '如果你也听说' },
+        ]
+      }
+      if (command === 'search_music') return [song('如果你也听说', '张惠妹', '05:11', 'kw')]
+      if (command === 'search_wy') {
+        return [{ ...song('如果你也听说 (Live版)', '张靓颖/胡彦斌', '04:20', 'wy'), coverType: 2 }]
+      }
+      return []
+    },
+    '如果你也听说',
+  )
+  await search()
+  assert.deepEqual(
+    tracks.value.map(item => item.name),
+    ['如果你也听说', '如果你也听说 (Live版)'],
+  )
+  assert.equal(platformLabel.value, '酷我 / 网易云')
+})
+
 test('歌词：字相同但顺序打乱时不误判为歌词搜索', async () => {
   const { tracks, platformLabel, search } = setup(
     async (command, args) => {
@@ -473,11 +498,11 @@ test('歌词：字相同但顺序打乱时不误判为歌词搜索', async () =>
           { ...song('山丘', '李宗盛', '06:19', 'wy'), snippet: '越过山丘 虽然已白了头' },
         ]
       }
-      // 酷我按模糊匹配把「山丘」拆出来返回，普通搜索非空
+      // 歌手和歌名连写：普通搜索有结果，但歌词只是字相同、顺序不同，不应按歌词匹配
       if (command === 'search_music') return [song('山丘', '李宗盛', '06:19', 'kw')]
       return []
     },
-    '头白了然虽山丘',
+    '山丘李宗盛',
   )
   await search()
   assert.deepEqual(
@@ -485,4 +510,121 @@ test('歌词：字相同但顺序打乱时不误判为歌词搜索', async () =>
     ['kw'],
   )
   assert.equal(platformLabel.value, '酷我')
+})
+
+test('容错：一个平台失败时仍展示另一个平台的结果', async () => {
+  const { tracks, error, platformLabel, search } = setup(async command => {
+    if (command === 'search_music') throw new Error('酷我搜索失败：请求超时')
+    if (command === 'search_wy') return [song('晴天', '周杰伦', '04:29', 'wy')]
+    return []
+  })
+  await search()
+  assert.deepEqual(
+    tracks.value.map(item => item.name),
+    ['晴天'],
+  )
+  assert.equal(platformLabel.value, '网易云')
+  assert.equal(error.value, '')
+})
+
+test('容错：两个平台都失败时提示搜索失败，而不是显示没有结果', async () => {
+  const { tracks, error, searched, search } = setup(async () => {
+    throw new Error('请求超时')
+  })
+  await search()
+  assert.deepEqual(tracks.value, [])
+  assert.equal(searched.value, true)
+  assert.equal(error.value, '搜索失败，请检查网络后重试')
+})
+
+test('搜索：十几分钟的长歌保留，超长有声书仍被过滤', async () => {
+  const { tracks, search } = setup(async (command, args) => {
+    if (args && args.lyric) return []
+    if (command === 'search_music') {
+      return [
+        song('劲歌. 金曲2 (情歌王)', '古巨基', '12:38', 'kw'),
+        song('情歌王 第1集', '某主播', '16:00', 'kw'),
+      ]
+    }
+    return []
+  }, '情歌王')
+  await search()
+  assert.deepEqual(
+    tracks.value.map(item => item.name),
+    ['劲歌. 金曲2 (情歌王)'],
+  )
+})
+
+test('相关性：长串乱码不会因为包含短歌名混进搜索结果', async () => {
+  const { tracks, search } = setup(async (command, args) => {
+    if (args && args.lyric) return []
+    if (command === 'search_wy') return [song('ZZZZ', '99 God', '03:00', 'wy')]
+    return []
+  }, 'zzzzzzzzqqq')
+  await search()
+  assert.deepEqual(tracks.value, [])
+})
+
+test('相关性：歌手和歌名连写时仍能搜到', async () => {
+  for (const query of ['周杰伦晴天', '周杰伦的晴天']) {
+    const { tracks, search } = setup(async (command, args) => {
+      if (args && args.lyric) return []
+      if (command === 'search_music') return [song('晴天', '周杰伦', '04:29', 'kw')]
+      return []
+    }, query)
+    await search()
+    assert.deepEqual(
+      tracks.value.map(item => item.name),
+      ['晴天'],
+      query,
+    )
+  }
+})
+
+test('相关性：单字歌名不会因为反向包含混进搜索结果', async () => {
+  const { tracks, search } = setup(async (command, args) => {
+    if (args && args.lyric) return []
+    if (command === 'search_music') {
+      return [
+        song('爱', '某歌手', '03:20', 'kw'),
+        song('轻轻的爱你', '陈海鑫', '01:58', 'kw'),
+      ]
+    }
+    return []
+  }, '轻轻的爱你')
+  await search()
+  assert.deepEqual(
+    tracks.value.map(item => item.name),
+    ['轻轻的爱你'],
+  )
+})
+
+test('竞态：翻页被新搜索打断后不会卡住后续翻页', async () => {
+  const { tracks, keyword, search, gotoPage, loadingMore, searchPage } = setup(
+    async (command, { keyword: query, page }) => {
+      if (command !== 'search_music') return []
+      if (query === '晴天') {
+        if (page > 0) await sleep(30)
+        return manySongs(20, '晴天')
+      }
+      if (query === '稻香') {
+        return page === 0 ? manySongs(20, '稻香') : [song('稻香番外', '周杰伦')]
+      }
+      return []
+    },
+    '晴天',
+  )
+  await search()
+  const paging = gotoPage(1)
+  await sleep(5)
+  keyword.value = '稻香'
+  await search()
+  await paging
+  assert.equal(loadingMore.value, false)
+  await gotoPage(1)
+  assert.equal(searchPage.value, 1)
+  assert.deepEqual(
+    tracks.value.map(item => item.name),
+    ['稻香番外'],
+  )
 })

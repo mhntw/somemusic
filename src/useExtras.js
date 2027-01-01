@@ -20,23 +20,34 @@ export function createExtrasLoader({ extras, current, lastTrack, getActiveId }) 
     const singers = [
       ...new Set([full, ...(full ? splitSingers(full) : [])].map(item => item.trim()).filter(Boolean)),
     ]
-    let cover = ''
+    const candidates = []
     for (const singer of singers.length ? singers : ['']) {
       for (const name of names) {
         if (!String(name || '').trim()) continue
-        try {
-          const result = await invoke('netease_lyric', {
-            name,
-            singer,
-            duration: seconds || null,
-          })
-          const text = normalizeLyric(result)
-          const pic = normalizeUrl(result?.cover)
-          // 有歌词时直接采用同一首歌的封面，避免和别的候选错配
-          if (text.trim()) return { lyric: text, cover: pic }
-          if (!cover && pic) cover = pic
-        } catch (_) {}
+        candidates.push({ name, singer })
       }
+    }
+    // 先单独试最可能的候选：多数歌曲一次就命中，不必把其余候选都发出去；
+    // 未命中再把剩余候选（最多 3 个）并行请求，缩短冷门歌曲的等待
+    const query = ({ name, singer }) =>
+      invoke('netease_lyric', { name, singer, duration: seconds || null })
+    const parse = result => {
+      const text = normalizeLyric(result)
+      return { lyric: text, hasLyric: Boolean(text.trim()), cover: normalizeUrl(result?.cover) }
+    }
+    const list = candidates.slice(0, 4)
+    let cover = ''
+    if (!list.length) return { lyric: '', cover }
+    const first = await query(list[0]).then(parse, () => null)
+    if (first?.hasLyric) return { lyric: first.lyric, cover: first.cover }
+    if (first?.cover) cover = first.cover
+    const rest = await Promise.allSettled(list.slice(1).map(query))
+    for (const result of rest) {
+      if (result.status !== 'fulfilled') continue
+      const parsed = parse(result.value)
+      // 有歌词时直接采用同一首歌的封面，避免和别的候选错配
+      if (parsed.hasLyric) return { lyric: parsed.lyric, cover: parsed.cover }
+      if (!cover && parsed.cover) cover = parsed.cover
     }
     return { lyric: '', cover }
   }
@@ -82,9 +93,15 @@ export function createExtrasLoader({ extras, current, lastTrack, getActiveId }) 
       } catch (_) {}
     } else {
       if (track.source === 'kw') {
-        try {
-          cover = normalizeUrl(await invoke('get_kw_pic', { songmid: track.songmid })) || cover
-        } catch (_) {}
+        // 酷我：封面与原生歌词互不依赖，并行取；同一 songmid 零错配且少一跳
+        const [pic, kwLyric] = await Promise.all([
+          invoke('get_kw_pic', { songmid: track.songmid })
+            .then(value => normalizeUrl(value))
+            .catch(() => ''),
+          tryKwLyric(track).catch(() => ''),
+        ])
+        cover = pic || cover
+        lyric = kwLyric || lyric
       } else if (track.source === 'bili') {
         // B 站图片有防盗链，封面改走本地代理
         if (cover) {
@@ -94,12 +111,6 @@ export function createExtrasLoader({ extras, current, lastTrack, getActiveId }) 
         }
       }
 
-      // 酷我歌曲优先用原生歌词：同一 songmid，零错配且少一跳
-      if (track.source === 'kw' && !lyric) {
-        try {
-          lyric = await tryKwLyric(track)
-        } catch (_) {}
-      }
       // 平台原生封面优先，缺失时才用网易云兜底
       if (!lyric || !cover) {
         const netease = await tryNeteaseExtras(track)

@@ -1,6 +1,6 @@
 # 第三方声明
 
-本项目在构建与运行中使用以下第三方组件、字体和数据，著作权归各自作者所有，使用须遵守对应许可证。完整的传递依赖清单见 `package-lock.json` 与 `src-tauri/Cargo.lock`。
+本项目在构建与运行中使用以下第三方组件与字体，著作权归各自作者所有，使用须遵守对应许可证。完整的传递依赖清单见 `package-lock.json` 与 `src-tauri/Cargo.lock`。
 
 分发安装包时，请保留依赖包中附带的 LICENSE、NOTICE 等许可文件；若某组件附带 NOTICE，需一并保留。
 
@@ -14,7 +14,6 @@
 | @tauri-apps/api | Apache-2.0 OR MIT |
 | @tauri-apps/plugin-dialog | MIT OR Apache-2.0 |
 | @tauri-apps/cli | Apache-2.0 OR MIT |
-| pinyin-pro | MIT |
 
 ## Rust 依赖（直接依赖）
 
@@ -23,6 +22,9 @@
 | tauri | Apache-2.0 OR MIT |
 | tauri-build | Apache-2.0 OR MIT |
 | tauri-plugin-dialog | Apache-2.0 OR MIT |
+| tauri-plugin-opener | Apache-2.0 OR MIT |
+| tauri-plugin-single-instance | Apache-2.0 OR MIT |
+| tauri-plugin-window-state | Apache-2.0 OR MIT |
 | serde | MIT OR Apache-2.0 |
 | serde_json | MIT OR Apache-2.0 |
 | reqwest | MIT OR Apache-2.0 |
@@ -67,16 +69,6 @@ Permission is hereby granted, free of charge, to any person obtaining a copy of 
 The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-
-## 数据
-
-- 100 位华语经典歌手的热门歌曲（数据来自网易云音乐）
-- 使用方式：仅提取歌名、歌手字段；已清理伴奏、翻唱、DJ、Live 等版本后缀，并按“歌名 + 主歌手”去重，形成本地搜索联想词库
-- 相关平台名称、商标及内容权利归各自所有者
-
-## 图片
-
-猜你喜欢卡片的四张兜底封面为本项目自制（AI 生成的通用音乐场景，经裁切压缩），不含任何第三方图片素材，也不包含真实音乐人肖像。
 
 ## 第三方平台接口
 

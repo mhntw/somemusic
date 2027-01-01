@@ -1,5 +1,4 @@
 use serde_json::{json, Value};
-use std::time::Duration;
 
 use crate::{
     decode_name, ensure_main, error::AppError, error::AppResult, format_interval, http_client,
@@ -169,13 +168,28 @@ pub async fn resolve_music_url(window: tauri::Window, songmid: String) -> AppRes
     if !resolved.starts_with("http") {
         return Err(AppError::new("kw_no_url", format!("取流失败：{resolved}")));
     }
-    if is_placeholder_audio(&resolved).await {
+    // 取流之后的可用性校验、内容类型检查、占位音频识别和 HTTPS 升级共用同一次探测。
+    // 之前这里是「占位音频探测 + 前端再调一次 resolve_audio_url」两轮串行请求，
+    // 每首酷我歌曲都要多等一到两个往返，是切歌慢的主要来源。
+    let probe = probe_secure(&client, &resolved, PLACEHOLDER_RANGE).await?;
+    if looks_like_placeholder(&probe) {
         return Err(AppError::new(
             "kw_placeholder",
             "酷我未提供可播放地址（可能无版权或需要会员）",
         ));
     }
-    Ok(resolved)
+    // 跳转后可能落到 HTTP CDN：WebView 会按混合内容拦截，这里同样升级成 HTTPS；
+    // 升级不可用时按「只支持 HTTP」报错，与 resolve_audio_url 的行为保持一致
+    match https_variant(&probe.final_url) {
+        Some(secure) => match probe_audio(&client, &secure, "bytes=0-0").await {
+            Ok(_) => Ok(secure),
+            Err(_) => Err(AppError::new(
+                "audio_http_only",
+                "音频地址只支持 HTTP，播放器会拦截",
+            )),
+        },
+        None => Ok(probe.final_url),
+    }
 }
 
 /// 空 / octet-stream / audio 等放行，仅拒绝明显的错误页
@@ -189,6 +203,105 @@ fn https_variant(url: &str) -> Option<String> {
         .map(|rest| format!("https://{rest}"))
 }
 
+const AUDIO_UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15";
+/// 占位音频判定需要开头一段音频帧才能算出码率，取 8KB
+const PLACEHOLDER_RANGE: &str = "bytes=0-8191";
+const AUDIO_HEAD_BYTES: usize = 8192;
+
+/// 一次 Range 探测的结果：跟随跳转后的最终地址、总长度与开头字节。
+/// 可用性、内容类型、占位音频判定共用这一次请求，同一个地址不再重复探测。
+struct AudioProbe {
+    final_url: String,
+    total: Option<u64>,
+    head: Vec<u8>,
+}
+
+async fn probe_audio(client: &reqwest::Client, url: &str, range: &str) -> AppResult<AudioProbe> {
+    let mut response = client
+        .get(url)
+        .header(reqwest::header::RANGE, range)
+        .header(reqwest::header::USER_AGENT, AUDIO_UA)
+        .send()
+        .await
+        .map_err(|err| format!("音频地址解析失败：{err}"))?;
+    if !(response.status().is_success() || response.status().as_u16() == 206) {
+        return Err(AppError::new(
+            "audio_unreachable",
+            format!("音频地址不可用：{}", response.status()),
+        ));
+    }
+    let kind = response
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("")
+        .to_lowercase();
+    // 空 / octet-stream / audio 等放行，仅拒绝明显的错误页
+    if !audio_content_type_ok(&kind) {
+        return Err(AppError::new(
+            "audio_not_audio",
+            "音频地址返回的不是音频内容",
+        ));
+    }
+    let total = response
+        .headers()
+        .get(reqwest::header::CONTENT_RANGE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.rsplit('/').next())
+        .and_then(|value| value.trim().parse::<u64>().ok())
+        .or_else(|| response.content_length());
+    let final_url = response.url().to_string();
+    // 只需要开头几 KB：服务端忽略 Range 返回整个文件时也只读一小段就停下，
+    // 不能把整首音频读进内存
+    let mut head = Vec::with_capacity(AUDIO_HEAD_BYTES);
+    while head.len() < AUDIO_HEAD_BYTES {
+        match response.chunk().await {
+            Ok(Some(chunk)) => head.extend_from_slice(&chunk),
+            _ => break,
+        }
+    }
+    Ok(AudioProbe {
+        final_url,
+        total,
+        head,
+    })
+}
+
+/// 酷我对无版权/受限歌曲会返回一段约 11 秒的提示音，需要识别并当作失败处理
+fn looks_like_placeholder(probe: &AudioProbe) -> bool {
+    let Some(total) = probe.total else {
+        return false;
+    };
+    // 小于 16KB 的“总长度”多半是分片响应或未知长度，不能据此判断时长
+    if !(16_384..=400_000).contains(&total) {
+        return false;
+    }
+    let Some(bitrate) = mp3_frame_bitrate(&probe.head) else {
+        return false;
+    };
+    let seconds = total as f64 * 8.0 / (bitrate as f64 * 1000.0);
+    seconds < 16.0
+}
+
+/// 探测前先把 HTTP 直链升级成同路径 HTTPS：WebView 会拦截混合内容，
+/// 先探 HTTPS 能省掉「先探 HTTP、再探 HTTPS」的额外往返。
+/// HTTPS 不可用时仍要区分「地址坏了」和「只支持 HTTP」，错误文案保持一致。
+async fn probe_secure(client: &reqwest::Client, url: &str, range: &str) -> AppResult<AudioProbe> {
+    if let Some(secure) = https_variant(url) {
+        match probe_audio(client, &secure, range).await {
+            Ok(probe) => return Ok(probe),
+            Err(_) => {
+                probe_audio(client, url, range).await?;
+                return Err(AppError::new(
+                    "audio_http_only",
+                    "音频地址只支持 HTTP，播放器会拦截",
+                ));
+            }
+        }
+    }
+    probe_audio(client, url, range).await
+}
+
 /// 轻量探测解析出的音频地址是否可用：Range 取前 8KB，拒绝非 2xx 与 HTML/JSON 错误页
 #[tauri::command]
 pub async fn probe_audio_url(window: tauri::Window, url: String) -> Result<bool, String> {
@@ -199,11 +312,8 @@ pub async fn probe_audio_url(window: tauri::Window, url: String) -> Result<bool,
     let client = http_client(3)?;
     let response = client
         .get(&url)
-        .header(reqwest::header::RANGE, "bytes=0-8191")
-        .header(
-            reqwest::header::USER_AGENT,
-            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15",
-        )
+        .header(reqwest::header::RANGE, PLACEHOLDER_RANGE)
+        .header(reqwest::header::USER_AGENT, AUDIO_UA)
         .send()
         .await
         .map_err(|err| err.to_string())?;
@@ -229,37 +339,9 @@ pub async fn resolve_audio_url(window: tauri::Window, url: String) -> AppResult<
         return Err(AppError::new("audio_invalid", "无效的音频地址"));
     }
     let client = http_client(6)?;
-    let response = client
-        .get(&url)
-        .header(reqwest::header::RANGE, "bytes=0-4095")
-        .header(
-            reqwest::header::USER_AGENT,
-            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15",
-        )
-        .send()
-        .await
-        .map_err(|err| format!("音频地址解析失败：{err}"))?;
-    if !(response.status().is_success() || response.status().as_u16() == 206) {
-        return Err(AppError::new(
-            "audio_unreachable",
-            format!("音频地址不可用：{}", response.status()),
-        ));
-    }
-    let kind = response
-        .headers()
-        .get(reqwest::header::CONTENT_TYPE)
-        .and_then(|value| value.to_str().ok())
-        .unwrap_or("")
-        .to_lowercase();
-    if !audio_content_type_ok(&kind) {
-        return Err(AppError::new(
-            "audio_not_audio",
-            "音频地址返回的不是音频内容",
-        ));
-    }
-    let final_url = response.url().to_string();
-    let Some(secure) = https_variant(&final_url) else {
-        return Ok(final_url);
+    let probe = probe_audio(&client, &url, "bytes=0-4095").await?;
+    let Some(secure) = https_variant(&probe.final_url) else {
+        return Ok(probe.final_url);
     };
     // HTTP 直链在 WebView 里会被混合内容策略拦截，优先尝试同路径 HTTPS
     let usable = client
@@ -277,43 +359,6 @@ pub async fn resolve_audio_url(window: tauri::Window, url: String) -> AppResult<
             "音频地址只支持 HTTP，播放器会拦截",
         ))
     }
-}
-
-/// 酷我对无版权/受限歌曲会返回一段约 11 秒的提示音，需要识别并当作失败处理
-async fn is_placeholder_audio(url: &str) -> bool {
-    let Ok(client) = reqwest::Client::builder()
-        .timeout(Duration::from_secs(3))
-        .build()
-    else {
-        return false;
-    };
-    let Ok(response) = client
-        .get(url)
-        .header(reqwest::header::RANGE, "bytes=0-8191")
-        .send()
-        .await
-    else {
-        return false;
-    };
-    let total = response
-        .headers()
-        .get(reqwest::header::CONTENT_RANGE)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.rsplit('/').next())
-        .and_then(|value| value.trim().parse::<u64>().ok())
-        .unwrap_or_else(|| response.content_length().unwrap_or(0));
-    // 小于 16KB 的“总长度”多半是分片响应或未知长度，不能据此判断时长
-    if !(16_384..=400_000).contains(&total) {
-        return false;
-    }
-    let Ok(bytes) = response.bytes().await else {
-        return false;
-    };
-    let Some(bitrate) = mp3_frame_bitrate(&bytes) else {
-        return false;
-    };
-    let seconds = total as f64 * 8.0 / (bitrate as f64 * 1000.0);
-    seconds < 16.0
 }
 
 fn mp3_frame_bitrate(bytes: &[u8]) -> Option<u32> {

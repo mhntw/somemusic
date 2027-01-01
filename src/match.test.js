@@ -8,7 +8,6 @@ import {
   lyricLineIndex,
   normalizeMatchText,
   parseLrcText,
-  pickFallbackTrack,
   primarySongName,
   scoreBiliCandidate,
   songNameVariants,
@@ -265,17 +264,6 @@ test('lyricLineIndex 按时间与容差定位当前行', () => {
   assert.equal(lyricLineIndex(lines, 100), 2)
   assert.equal(lyricLineIndex([], 1), -1)
   assert.equal(lyricLineIndex(null, 1), -1)
-})
-
-test('pickFallbackTrack 优先同名同歌手，再退回同名', () => {
-  const track = { name: '晴天', singer: '周杰伦' }
-  const wrongSinger = { id: 1, name: '晴天', singer: '某翻唱' }
-  const exact = { id: 2, name: '晴天', singer: '周杰伦' }
-  assert.equal(pickFallbackTrack([wrongSinger, exact], track).id, 2)
-  assert.equal(pickFallbackTrack([wrongSinger], track).id, 1)
-  assert.equal(pickFallbackTrack([{ id: 3, name: '七里香', singer: '周杰伦' }], track), null)
-  assert.equal(pickFallbackTrack([], track), null)
-  assert.equal(pickFallbackTrack(null, track), null)
 })
 
 test('primarySongName 去掉影视主题曲副标题', () => {

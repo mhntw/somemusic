@@ -9,10 +9,8 @@ defineProps({
   // 音源区块的状态与操作，见 SourceSettings.vue
   source: { type: Object, required: true },
   sourceActions: { type: Object, required: true },
-  settings: { type: Object, required: true },
   syncStatus: { type: String, default: '' },
   syncing: { type: Boolean, default: false },
-  updateSetting: { type: Function, required: true },
   // 云同步
   syncConfigReady: { type: Function, required: true },
   syncUrl: { type: Function, required: true },
@@ -21,10 +19,8 @@ defineProps({
   openSyncModal: { type: Function, required: true },
 })
 
-// 菜单栏歌词只在 macOS 提供，其他平台隐藏该开关
-const isMac = document.documentElement.dataset.os === 'macos'
 // Android 的音源脚本跑在主 WebView 的 Worker 里（见 sourceSandbox.js），
-// 只有本地音乐/下载管理和云同步不适用，音源区块照常显示
+// 只有下载列表和云同步不适用，音源区块照常显示
 const isAndroid = document.documentElement.dataset.os === 'android'
 
 function openSourceRepo() {
@@ -70,22 +66,6 @@ function openUpdatePage() {
     <dl>
       <SourceSettings :source="source" :actions="sourceActions" />
 
-      <!-- 歌词区块目前只有菜单栏歌词，非 macOS 不渲染空分组 -->
-      <template v-if="isMac">
-        <dt>歌词</dt>
-        <dd>
-          <label class="lx-check">
-            <input
-              type="checkbox"
-              :checked="settings.trayLyric"
-              @change="updateSetting('trayLyric', $event.target.checked)"
-            />
-            <span class="lx-check-box"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-check-true" /></svg></span>
-            <span class="lx-check-label">菜单栏歌词<span class="lx-check-desc">macOS 菜单栏显示当前歌词</span></span>
-          </label>
-        </dd>
-      </template>
-
       <!-- 云同步依赖桌面端的设置流程，Android 版暂不提供 -->
       <template v-if="!isAndroid">
       <dt>云同步</dt>
@@ -107,7 +87,7 @@ function openUpdatePage() {
             <button class="lx-text-btn" type="button" @click="openSyncModal">同步配置</button>
           </div>
         </template>
-        <p class="hint">备份内容包含喜欢的音乐、设置、搜索历史、最近播放和上次播放；不含下载记录、本地音乐和第三方音源脚本。</p>
+        <p class="hint">备份内容包含喜欢的音乐、设置、搜索历史、最近播放和上次播放；不含下载记录和第三方音源脚本。</p>
         <p v-if="syncStatus" class="source-result">{{ syncStatus }}</p>
       </dd>
       </template>

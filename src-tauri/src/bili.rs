@@ -1,7 +1,8 @@
 use md5::{Digest as Md5Digest, Md5};
 use serde_json::{json, Value};
-use std::sync::OnceLock;
-use std::time::Duration;
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use crate::source::trace_lx;
 use crate::{
@@ -723,6 +724,39 @@ pub async fn warm_bili(window: tauri::Window) -> Result<(), String> {
     Ok(())
 }
 
+// 分 P 列表短期缓存：同一视频反复解析（记忆线路、兜底重试、重播）时省掉一次 pagelist 请求
+const PAGELIST_TTL: Duration = Duration::from_secs(30 * 60);
+const PAGELIST_LIMIT: usize = 200;
+static PAGELIST_CACHE: OnceLock<Mutex<HashMap<String, (Instant, Value)>>> = OnceLock::new();
+
+fn pagelist_cached(bvid: &str) -> Option<Value> {
+    let cache = PAGELIST_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    let mut cache = cache.lock().ok()?;
+    let entry = cache.get(bvid)?;
+    if entry.0.elapsed() > PAGELIST_TTL {
+        cache.remove(bvid);
+        return None;
+    }
+    Some(entry.1.clone())
+}
+
+fn pagelist_store(bvid: &str, data: Value) {
+    let cache = PAGELIST_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    let Ok(mut cache) = cache.lock() else {
+        return;
+    };
+    if cache.len() >= PAGELIST_LIMIT {
+        let oldest = cache
+            .iter()
+            .min_by_key(|(_, entry)| entry.0)
+            .map(|(key, _)| key.clone());
+        if let Some(oldest) = oldest {
+            cache.remove(&oldest);
+        }
+    }
+    cache.insert(bvid.to_string(), (Instant::now(), data));
+}
+
 #[tauri::command]
 pub async fn resolve_bili_url(
     window: tauri::Window,
@@ -739,31 +773,37 @@ pub async fn resolve_bili_url(
         return Err(AppError::new("bili_proxy", "本地音频代理启动失败"));
     }
     let (client, _) = bili_session().await?;
-    let response = client
-        .get(format!(
-            "https://api.bilibili.com/x/player/pagelist?bvid={bvid}"
-        ))
-        .header("Referer", "https://www.bilibili.com")
-        .send()
-        .await
-        .map_err(|err| format!("B站视频信息请求失败：{err}"))?;
-    if response.status().as_u16() == 412 {
-        bili_clear_session().await;
-        return Err(AppError::new(
-            "bili_risk",
-            "B站接口被风控（412），请稍后重试",
-        ));
-    }
-    let info: Value = response
-        .json()
-        .await
-        .map_err(|err| format!("B站视频信息解析失败：{err}"))?;
-    let cid = bili_pick_cid(
-        info.get("data").unwrap_or(&Value::Null),
-        name.as_deref(),
-        parse_interval(interval.as_deref()),
-    )
-    .ok_or_else(|| AppError::new("bili_no_cid", "B站未返回视频分 P 信息"))?;
+    let data = match pagelist_cached(&bvid) {
+        Some(data) => data,
+        None => {
+            let response = client
+                .get(format!(
+                    "https://api.bilibili.com/x/player/pagelist?bvid={bvid}"
+                ))
+                .header("Referer", "https://www.bilibili.com")
+                .send()
+                .await
+                .map_err(|err| format!("B站视频信息请求失败：{err}"))?;
+            if response.status().as_u16() == 412 {
+                bili_clear_session().await;
+                return Err(AppError::new(
+                    "bili_risk",
+                    "B站接口被风控（412），请稍后重试",
+                ));
+            }
+            let info: Value = response
+                .json()
+                .await
+                .map_err(|err| format!("B站视频信息解析失败：{err}"))?;
+            let data = info.get("data").cloned().unwrap_or(Value::Null);
+            if !data.is_null() {
+                pagelist_store(&bvid, data.clone());
+            }
+            data
+        }
+    };
+    let cid = bili_pick_cid(&data, name.as_deref(), parse_interval(interval.as_deref()))
+        .ok_or_else(|| AppError::new("bili_no_cid", "B站未返回视频分 P 信息"))?;
     let response = client
         .get(format!(
             "https://api.bilibili.com/x/player/playurl?bvid={bvid}&cid={cid}&fnval=16&fourk=1"

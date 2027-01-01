@@ -14,7 +14,6 @@ export function useSearch(options = {}) {
     hotWords,
     addSearchHistory,
     loadHotWords,
-    loadGuessCovers,
     // 允许注入请求实现，便于单独验证异步搜索流程
     request = invoke,
   } = options
@@ -36,11 +35,12 @@ export function useSearch(options = {}) {
   // 当前搜索结果的来源说明，供结果页标注
   const platformLabel = ref('')
 
-  // 单个平台的搜索页：失败按空结果处理，避免一个平台异常拖垮整次搜索
+  // 单个平台的搜索页：失败按空结果处理，避免一个平台异常拖垮整次搜索；
+  // 同时返回 ok 标记，两个平台都失败时由上层给出明确错误而不是显示「没有结果」
   async function fetchPage(source, q, page, limit) {
     const key = `${source}|${q}|${page}|${limit}`
     const cached = searchResultCache.get(key)
-    if (cached) return cached
+    if (cached) return { list: cached, ok: true }
     try {
       const result = await request(source === 'wy' ? 'search_wy' : 'search_music', {
         keyword: q,
@@ -49,9 +49,9 @@ export function useSearch(options = {}) {
       })
       const list = Array.isArray(result) ? result : []
       if (list.length) searchResultCache.set(key, list)
-      return list
+      return { list, ok: true }
     } catch (_) {
-      return []
+      return { list: [], ok: false }
     }
   }
 
@@ -63,8 +63,8 @@ export function useSearch(options = {}) {
     const singer = track?.singer || ''
     if (NON_MUSIC_ARTIST.test(singer) || NON_MUSIC_ARTIST.test(name)) return false
     if (NON_MUSIC_TITLE.test(name) || NON_MUSIC_TITLE.test(singer)) return false
-    // 单集超过 10 分钟基本是有声书或相声，不是歌曲
-    return intervalSeconds(track?.interval) <= 600
+    // 单集 15 分钟及以上基本是有声书或相声；放宽到 15 分钟，避免把《情歌王》这类长歌误过滤
+    return intervalSeconds(track?.interval) < 900
   }
 
   // 平台在没有精确结果时会按模糊匹配塞入无关歌曲，歌名和歌手都对不上的直接丢掉
@@ -78,8 +78,14 @@ export function useSearch(options = {}) {
     const singer = normalizeMatchText(track?.singer)
     // 专辑名也算命中：用户直接搜专辑名时能拿到该专辑的歌
     const album = normalizeMatchText(track?.albumName)
-    const hit = (text, token) => Boolean(text) && (text.includes(token) || token.includes(text))
-    return tokens.some(token => hit(name, token) || hit(singer, token) || hit(album, token))
+    const fields = [...new Set([name, singer, album].filter(Boolean))]
+    return tokens.some(token => {
+      // 正向包含：任一字段包含关键词片段
+      if (fields.some(text => text.includes(token))) return true
+      // 反向包含：用户把歌手和歌名连写（如「周杰伦晴天」）时，关键词里会同时包含
+      // 至少两个字段（歌手 + 歌名）；单字段的短片段匹配会放行乱码查询和无关歌曲
+      return fields.filter(text => text.length >= 2 && token.includes(text)).length >= 2
+    })
   }
 
   // 两个平台都有同一首歌时只保留先到的酷我版本；酷我没有原唱标记，
@@ -192,11 +198,15 @@ function rankLyricTracks(list, query) {
 
   async function runQuery(q, page, seq) {
     // 两个平台并行取同一页：酷我在前，网易云补充在后
-    const [kwList, wyList] = await Promise.all([
+    const [kw, wy] = await Promise.all([
       fetchPage('kw', q, page, SEARCH_LIMIT),
       fetchPage('wy', q, page, WY_SEARCH_LIMIT),
     ])
     if (seq !== searchSeq) return null
+    // 两个平台都失败：交给上层提示网络/服务错误，不能当成「没有搜到」
+    if (!kw.ok && !wy.ok) return { failed: true }
+    const kwList = kw.list
+    const wyList = wy.list
     const merged = dedupeTracks([...kwList, ...wyList])
     const filtered = merged.filter(track => isMusicTrack(track) && isRelevant(track, q))
     return { kwList, wyList, filtered }
@@ -232,7 +242,7 @@ function rankLyricTracks(list, query) {
     const search = searchName(best.track?.name) || String(best.track?.name || '')
     const key = looseName(search)
     if (key.length < 2) return []
-    const kwList = await fetchPage('kw', search, 0, SEARCH_LIMIT)
+    const { list: kwList } = await fetchPage('kw', search, 0, SEARCH_LIMIT)
     if (seq !== searchSeq) return []
     // 只补影视原声版本：酷我上同名不同曲的配乐、演奏版很多，没有原声标注的一律不收
     return kwList
@@ -261,13 +271,14 @@ function rankLyricTracks(list, query) {
 
     let result = await runQuery(q, page, seq)
     if (!result) return false
+    if (result.failed) throw new Error('搜索失败，请检查网络后重试')
     // 长歌名（影视主题曲等）原样搜不到时，退回主歌名再搜一次
     if (!result.filtered.length && page === 0) {
       const primary = songNameVariants(q, '')[0]
       if (primary && normalizeMatchText(primary) !== normalizeMatchText(q)) {
         const retry = await runQuery(primary, page, seq)
         if (!retry) return false
-        if (retry.filtered.length) result = retry
+        if (retry.filtered?.length) result = retry
       }
     }
 
@@ -283,9 +294,15 @@ function rankLyricTracks(list, query) {
           track?.coverType === 1 &&
           normalizeMatchText(cleanMatchName(track?.name)) === exactKey,
       )
+      // 歌词结果里就有与关键词同名的歌（如《如果你也听说》歌词里也唱到这句）：
+      // 说明用户搜的是歌名，应保留普通搜索结果，不能切到「按歌词匹配」
+      const lyricHasNamedSong = lyricList.some(
+        track => normalizeMatchText(cleanMatchName(track?.name)) === exactKey,
+      )
       if (
         lyricList.length &&
         !namedOriginal &&
+        !(lyricHasNamedSong && result.filtered.length) &&
         (lyricCoversQuery(q, lyricList) || !result.filtered.length)
       ) {
         const extra = await supplementFromKuwo(lyricList, q, seq)
@@ -346,6 +363,8 @@ function rankLyricTracks(list, query) {
     addSearchHistory(q)
     activeNav.value = 'search'
     loading.value = true
+    // 新搜索会作废在途的翻页请求，这里同步复位翻页状态，避免翻页被永久卡住
+    loadingMore.value = false
     error.value = ''
     searched.value = true
     const seq = ++searchSeq
@@ -392,7 +411,6 @@ function rankLyricTracks(list, query) {
     platformLabel.value = ''
     // 启动时没取到热词的话，回到首页再试一次
     if (!hotWords.value.length) void loadHotWords()
-    void loadGuessCovers()
   }
 
   // 取消进行中的搜索与翻页：只让在途结果失效，不清空已展示的内容
@@ -420,5 +438,7 @@ function rankLyricTracks(list, query) {
     gotoPage,
     resetToHome,
     cancelSearch,
+    // 搜索序号快照：调用方（如专辑页）可在异步返回后判断自己是否已被新搜索取代
+    getSearchToken: () => searchSeq,
   }
 }

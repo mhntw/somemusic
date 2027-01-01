@@ -1,7 +1,5 @@
 // 与界面状态无关的纯工具函数，独立于 App.vue，便于单独测试
 
-import { normalizeMatchText } from './match.js'
-
 // 单个键最多 4MB，接近 localStorage 上限时提前拦截，避免写入失败后静默丢数据
 const MAX_STORAGE_BYTES = 4 * 1024 * 1024
 
@@ -80,10 +78,6 @@ export function sameTrack(a, b) {
   return a.id === b.id
 }
 
-export function guessTrackKey(track) {
-  return `${track?.source || ''}:${track?.id || ''}`
-}
-
 export function pruneCache(object, limit = SESSION_CACHE_LIMIT, keepKeys = []) {
   let overflow = Object.keys(object).length - limit
   if (overflow <= 0) return
@@ -121,33 +115,6 @@ export function sourceLabelOf(via) {
   return ''
 }
 
-export function shuffleList(list) {
-  const copy = list.slice()
-  for (let i = copy.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(Math.random() * (i + 1))
-    ;[copy[i], copy[j]] = [copy[j], copy[i]]
-  }
-  return copy
-}
-
-// 按数字种子洗牌：同一种子结果固定，用于「每天换一批、当天内不变」的场景
-export function shuffleBySeed(list, seed) {
-  const copy = list.slice()
-  let state = (Number(seed) || 1) >>> 0
-  for (let i = copy.length - 1; i > 0; i -= 1) {
-    // 线性同余生成器，足够分散且不必引入随机数库
-    state = (state * 1664525 + 1013904223) >>> 0
-    const j = state % (i + 1)
-    ;[copy[i], copy[j]] = [copy[j], copy[i]]
-  }
-  return copy
-}
-
-// 本地日期转成 20261216 这样的整数，作为当天固定的洗牌种子
-export function daySeed(date = new Date()) {
-  return date.getFullYear() * 10000 + (date.getMonth() + 1) * 100 + date.getDate()
-}
-
 // 按链接推断保存的扩展名
 export function pickExt(track, url) {
   if (track?.source === 'bili' || String(url || '').includes('/stream?')) return '.m4a'
@@ -168,18 +135,6 @@ export function downloadFileName(track, url) {
   const name = sanitizeFileNamePart(track.name) || '未命名'
   const singer = sanitizeFileNamePart(track.singer) || '未知歌手'
   return `${name} - ${singer}${pickExt(track, url)}`
-}
-
-// 合并本地音乐列表：按路径去重，新条目统一标记为 local
-export function mergeLocalTracks(existing, loaded) {
-  const seen = new Set(existing.map(item => item.path))
-  const added = (loaded || []).filter(item => {
-    if (!item?.path || seen.has(item.path)) return false
-    // 同批次内的重复路径也要过滤，避免手工多选返回重复项
-    seen.add(item.path)
-    return true
-  }).map(item => ({ ...item, source: 'local' }))
-  return [...existing, ...added]
 }
 
 // 不提供音质选择，按歌曲实际支持的档位从高到低请求。
@@ -392,66 +347,4 @@ export function parseStoredQueue(value, limit = QUEUE_LIMIT) {
   }
 }
 
-// 歌手名拆成规范化单项：合唱歌曲按分隔符拆开，各自参与统计与计数
-export function artistKeysOf(track) {
-  return String(track?.singer || '')
-    .split(/[/、,&，;；]/)
-    .map(part => normalizeMatchText(part.trim()))
-    .filter(Boolean)
-}
 
-// 候选按配额混排：每组有数量上限，同一歌手最多 cap 首、相邻两首不同歌手、同专辑最多 1 首。
-// 不满足约束的候选直接丢弃，凑不满的部分由调用方的补歌机制接管
-export function mixQueueGroups(groups, limit, { soft, boost } = {}) {
-  const queue = []
-  const artistCount = new Map()
-  const albumUsed = new Set()
-  let lastArtists = []
-  while (queue.length < limit && groups.some(group => group.tracks.length)) {
-    for (const group of groups) {
-      if (queue.length >= limit) break
-      // 达到配额的组直接清空，避免剩下的候选把循环一直占着
-      if (group.used >= group.max) {
-        group.tracks.length = 0
-        continue
-      }
-      const track = group.tracks.shift()
-      if (!track) continue
-      const artists = artistKeysOf(track)
-      // 常听的歌手放宽到 3 首，被跳过一次的收紧到 1 首
-      let cap = 2
-      if (soft?.size && artists.some(key => soft.has(key))) cap = 1
-      else if (boost?.size && artists.some(key => boost.has(key))) cap = 3
-      if (artists.some(key => (artistCount.get(key) || 0) >= cap)) continue
-      if (artists.some(key => lastArtists.includes(key))) continue
-      const album = normalizeMatchText(track.album || '')
-      if (album && albumUsed.has(album)) continue
-      for (const key of artists) artistCount.set(key, (artistCount.get(key) || 0) + 1)
-      if (album) albumUsed.add(album)
-      lastArtists = artists
-      group.used += 1
-      queue.push(track)
-    }
-  }
-  return queue
-}
-
-// 补歌合并：新一批接到队尾，当前曲之前超过 keepBack 的已播曲目从头部移除。
-// 返回新数组和新的当前下标，调用方据此确认仍然指向同一首
-export function mergeFillQueue(list, more, currentIndex, keepBack) {
-  let merged = [...list, ...more]
-  let index = currentIndex
-  const drop = index - keepBack
-  if (drop > 0) {
-    merged = merged.slice(drop)
-    index -= drop
-  }
-  return { list: merged, index }
-}
-
-// 播放不足阈值就切走算一次跳过；拿不到播放时长时也按跳过处理（保守，不当成喜欢）
-export function shouldCountSkip(playedSeconds, threshold) {
-  const seconds = Number(playedSeconds)
-  if (!Number.isFinite(seconds)) return true
-  return seconds < threshold
-}

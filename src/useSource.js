@@ -44,8 +44,9 @@ export function useSource({ getTrack, clearResolved, resetHealth, clearBiliFallb
     sourceInfo.value = { ...meta }
     sourceResult.value = '音源正在加载…'
     // 初始化要先取令牌再拉配置后执行脚本，桌面和 Android 都要经历两次网络往返；
-    // 真实错误由 get_source_error 立刻返回，放宽上限只影响“脚本静默卡住”这一种情况
-    const tries = 200
+    // 真实错误由 get_source_error 立刻返回，放宽上限只影响“脚本静默卡住”这一种情况。
+    // 轮询间隔 150ms：每次轮询要两次 IPC，太快只会白白占用主线程，对感知速度几乎没有帮助
+    const tries = 80
     for (let i = 0; i < tries; i++) {
       const initError = await invoke('get_source_error')
       if (initError) {
@@ -60,8 +61,8 @@ export function useSource({ getTrack, clearResolved, resetHealth, clearBiliFallb
         return true
       }
       // 3 秒仍未就绪说明网络偏慢，改文案避免看起来像卡死
-      if (i === 60) sourceResult.value = '音源仍在加载，网络较慢…'
-      await new Promise(resolve => setTimeout(resolve, 50))
+      if (i === 20) sourceResult.value = '音源仍在加载，网络较慢…'
+      await new Promise(resolve => setTimeout(resolve, 150))
     }
     sourceResult.value = '音源加载超时，请检查脚本或重试'
     return false

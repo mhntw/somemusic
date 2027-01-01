@@ -6,8 +6,9 @@ import { cleanMatchName, normalizeMatchText } from './match.js'
 const STRONG_NOISE = /伴奏|纯音乐|铃声|试听|片段|dj|remix|钢琴版|抖音|清唱|加速版|慢速版|氛围版/i
 const MILD_NOISE = /live|cover|翻唱|现场|合唱版|女声版|男声版|童声版/i
 
-// 影视原声说明：网易云 alia、酷我 SUBTITLE，形如「电影《爱情呼叫转移》主题曲」
-const SCREEN_TAG = /电影|电视剧|剧集|主题曲|插曲|片尾曲|片头曲|原声|ost|动画|动漫|综艺/i
+// 影视原声说明：网易云 alia、酷我 SUBTITLE，形如「电影《爱情呼叫转移》主题曲」。
+// 综艺不算原声：综艺标签基本都是节目里的 Live 翻唱，不能因此免掉 Live 降权
+const SCREEN_TAG = /电影|电视剧|剧集|主题曲|插曲|片尾曲|片头曲|原声|ost|动画|动漫/i
 
 // 直接隐藏的版本：器乐伴奏、二次加工、明确翻唱。Live/现场只降权不隐藏（有人专门想听现场）
 const PURE_VERSION = /伴奏|纯音乐|钢琴版|钢琴曲|纯享|铃声|片段|试听|instrumental|间奏|\bbeat\b/i
@@ -48,15 +49,18 @@ export function trackBonus(track) {
   let bonus = 0
   const name = track?.name || ''
   const album = track?.albumName || ''
-  // 网易云的原唱标记：1 原唱、2 翻唱、其余未知
-  if (track?.coverType === 1) bonus += 3
+  // 网易云的原唱标记：1 原唱、2 翻唱、其余未知。
+  // 原唱只加 2 分：同名不同曲的原创歌也会被标成原唱，不能让它的标记压过酷我排在前面的原曲
+  if (track?.coverType === 1) bonus += 2
   else if (track?.coverType === 2) bonus -= 3
   const tags = Array.isArray(track?.tags) ? track.tags.join(' ') : ''
-  const screen = SCREEN_TAG.test(tags) || SCREEN_TAG.test(album)
+  const noise = `${name} ${album}`
+  // 酷我的综艺 Live 版常带「电视剧」等错误标签，Live/现场/翻唱不能靠原声标签免掉版本降权
+  const liveOrCover = /live|现场|翻唱|cover/i.test(noise)
+  const screen = (SCREEN_TAG.test(tags) || SCREEN_TAG.test(album)) && !liveOrCover
   if (screen) bonus += 2
   // 影视原声里的「合唱版」「独唱版」是正片用的版本，不按版本噪声降权
   if (!screen) {
-    const noise = `${name} ${album}`
     if (STRONG_NOISE.test(noise)) bonus -= 4
     else if (MILD_NOISE.test(noise)) bonus -= 3
   }
@@ -70,8 +74,16 @@ export function rankSearchTracks(list, keyword, minVisible = 5) {
   const ranked = (Array.isArray(list) ? list : [])
     .map((track, index) => {
       const name = normalizeMatchText(cleanMatchName(track?.name))
+      const album = normalizeMatchText(track?.albumName)
+      const exact = Boolean(key) && name === key
+      // 专辑名完全一致时同样抵消原唱标记：同名翻唱专辑不能压过原专辑
+      const albumExact = Boolean(key) && album === key
       let score = trackBonus(track)
-      if (key && name === key) score += 2
+      // 歌名/专辑名完全一致时抵消原唱标记的加分：同名不同曲的原创歌也会被标成原唱，
+      // 不能让它压过酷我排在前面的同名原曲（如周杰伦《稻香》）
+      if ((exact || albumExact) && track?.coverType === 1) score -= 2
+      // 歌名完全一致加 4 分，压过「只包含关键词 + 影视原声/原唱加分」的条目（如搜「夜曲」时的《月半小夜曲》）
+      if (exact) score += 4
       else if (key && name.includes(key)) score += 1
       return { track, index, score }
     })

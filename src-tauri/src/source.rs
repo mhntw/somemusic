@@ -10,8 +10,8 @@ use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Mutex;
-use std::time::Duration;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 use tauri::{Emitter, Manager, State};
 use tokio::sync::oneshot;
 
@@ -218,6 +218,67 @@ fn redacted_header_names(headers: &HashMap<String, String>) -> Vec<String> {
     names
 }
 
+/// 音源脚本请求的 Client 缓存：按「主机 + 已校验地址 + 是否直连」复用连接池，
+/// 避免每次请求都重新做 TLS 握手。地址仍来自 validate_lx_target 的固定解析结果，
+/// 缓存只缩短握手开销，不放松防 DNS 重绑定。
+struct CachedLxClient {
+    at: Instant,
+    client: reqwest::Client,
+}
+
+type LxClientKey = (String, Vec<SocketAddr>, bool);
+
+const LX_CLIENT_TTL: Duration = Duration::from_secs(5 * 60);
+const LX_CLIENT_LIMIT: usize = 32;
+
+fn lx_clients() -> &'static Mutex<HashMap<LxClientKey, CachedLxClient>> {
+    static CLIENTS: OnceLock<Mutex<HashMap<LxClientKey, CachedLxClient>>> = OnceLock::new();
+    CLIENTS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn lx_client(host: &str, addrs: &[SocketAddr], no_proxy: bool) -> Result<reqwest::Client, String> {
+    let mut sorted = addrs.to_vec();
+    sorted.sort();
+    let key = (host.to_string(), sorted, no_proxy);
+    {
+        let mut clients = lx_clients()
+            .lock()
+            .map_err(|_| "请求客户端缓存不可用".to_string())?;
+        if let Some(entry) = clients.get(&key) {
+            if entry.at.elapsed() < LX_CLIENT_TTL {
+                return Ok(entry.client.clone());
+            }
+            clients.remove(&key);
+        }
+    }
+    let mut builder = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .resolve_to_addrs(host, addrs);
+    if no_proxy {
+        builder = builder.no_proxy();
+    }
+    let client = builder.build().map_err(|err| err.to_string())?;
+    if let Ok(mut clients) = lx_clients().lock() {
+        if clients.len() >= LX_CLIENT_LIMIT {
+            let oldest = clients
+                .iter()
+                .min_by_key(|(_, entry)| entry.at)
+                .map(|(key, _)| key.clone());
+            if let Some(oldest) = oldest {
+                clients.remove(&oldest);
+            }
+        }
+        clients.insert(
+            key,
+            CachedLxClient {
+                at: Instant::now(),
+                client: client.clone(),
+            },
+        );
+    }
+    Ok(client)
+}
+
 fn validate_lx_target(url: &Url, connect: &[String]) -> Result<(String, Vec<SocketAddr>), String> {
     if !matches!(url.scheme(), "http" | "https") {
         return Err("仅支持 http/https 请求".to_string());
@@ -351,22 +412,16 @@ pub async fn lx_request(
     let mut redirects = 0u32;
 
     // 重定向必须逐跳校验域名与 IP；校验通过的地址直接固定进 reqwest 的解析器，
-    // 防止校验与实际连接之间发生 DNS 重绑定
+    // 防止校验与实际连接之间发生 DNS 重绑定。
+    // Client 按主机+地址缓存复用连接池，超时改为按请求设置（见 .timeout(...)）
     let response = loop {
         let (host, addrs) = validate_lx_target(&current_url, &connect)?;
-        let build_client = |no_proxy: bool| -> Result<reqwest::Client, String> {
-            let mut builder = reqwest::Client::builder()
-                .timeout(Duration::from_millis(timeout_ms))
-                .redirect(reqwest::redirect::Policy::none())
-                .resolve_to_addrs(&host, &addrs);
-            if no_proxy {
-                builder = builder.no_proxy();
-            }
-            builder.build().map_err(|err| err.to_string())
-        };
-        let client = build_client(false)?;
-        let direct_client = build_client(true)?;
-        let mut request = client.request(method.clone(), current_url.clone());
+        let client = lx_client(&host, &addrs, false)?;
+        let direct_client = lx_client(&host, &addrs, true)?;
+        let request_timeout = Duration::from_millis(timeout_ms);
+        let mut request = client
+            .request(method.clone(), current_url.clone())
+            .timeout(request_timeout);
         for (name, value) in &headers {
             request = request.header(name.clone(), value.clone());
         }
@@ -377,7 +432,9 @@ pub async fn lx_request(
             Ok(response) => response,
             Err(proxy_err) => {
                 trace_lx(&format!("RETRY direct host={host} error={proxy_err}"));
-                let mut retry = direct_client.request(method.clone(), current_url.clone());
+                let mut retry = direct_client
+                    .request(method.clone(), current_url.clone())
+                    .timeout(request_timeout);
                 for (name, value) in &headers {
                     retry = retry.header(name.clone(), value.clone());
                 }

@@ -64,8 +64,10 @@ defineExpose({ focus })
       />
       <button type="submit" :disabled="loading || !keyword.trim()">{{ loading ? '搜索中…' : '搜索' }}</button>
     </form>
-    <!-- 设置页里由返回箭头占用齿轮位置：箭头表示"回到上一页"，不用 X 以免被当成关闭程序 -->
+    <!-- 桌面端设置入口在侧栏底部；只有没有侧栏的 Android 用顶栏齿轮。
+         设置页里由返回箭头占用齿轮位置：箭头表示"回到上一页"，不用 X 以免被当成关闭程序 -->
     <button
+      v-if="android"
       type="button"
       class="toolbar-icon"
       :aria-label="settingsOpen ? '关闭设置' : '设置'"

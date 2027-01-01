@@ -3,13 +3,11 @@ import { computed, reactive, ref, onMounted, onBeforeUnmount, watch, nextTick } 
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { intervalSeconds, pickFallbackTrack, splitSingers } from './match'
-import { friendlyError, resolvedKey, saveJson } from './utils'
-import { useLocalMusic } from './useLocalMusic'
+import { splitSingers } from './match'
+import { friendlyError, saveJson } from './utils'
 import { usePlayer } from './usePlayer'
 import { useDownloads } from './useDownloads'
 import { useLibrary } from './useLibrary'
-import { useGuess } from './useGuess'
 import { useSearch } from './useSearch'
 import { useNowPlaying } from './useNowPlaying'
 import SongList from './SongList.vue'
@@ -23,7 +21,7 @@ import { useSource } from './useSource'
 // 由 vite define 注入，取打包时 package.json 的版本号
 const appVersion = __APP_VERSION__
 
-// Android 是简化版：不提供本地音乐与下载管理（依赖桌面文件系统）
+// Android 是简化版：不提供下载列表（依赖桌面文件系统）
 const IS_ANDROID = navigator.userAgent.includes('Android')
 
 // macOS 用透明标题栏，红绿灯浮在内容上方；其他系统保留原生标题栏，不需要额外留白
@@ -162,7 +160,7 @@ const LIST_TAB_KEY = 'any-music-list-tab'
 const listTab = ref((() => {
   try {
     const saved = localStorage.getItem(LIST_TAB_KEY)
-    if (['temp', 'love', 'local', 'downloads'].includes(saved)) return saved
+    if (['temp', 'love', 'downloads'].includes(saved)) return saved
   } catch (_) {}
   return 'temp'
 })())
@@ -172,7 +170,6 @@ const SETTINGS_KEY = 'any-music-settings'
 const LAST_TRACK_KEY = 'any-music-last-track'
 const settings = ref({
   playMode: 'list',
-  trayLyric: false,
   volume: 1,
   muted: false,
 })
@@ -182,19 +179,9 @@ function loadSettings() {
     const raw = localStorage.getItem(SETTINGS_KEY)
     if (raw) Object.assign(settings.value, JSON.parse(raw))
   } catch (_) {}
-  // 旧版本保存过固定为 20 的搜索数量配置，不再保留
-  delete settings.value.searchLimit
-  // 本地音乐/下载管理入口已改为始终显示，清理旧开关字段
-  delete settings.value.showLocal
-  delete settings.value.showDownloads
   if (!['list', 'singleLoop'].includes(settings.value.playMode)) {
     settings.value.playMode = 'list'
   }
-  if (typeof settings.value.trayLyric !== 'boolean') {
-    settings.value.trayLyric = false
-  }
-  // 封面动态背景已改为始终开启，清理旧开关字段
-  delete settings.value.coverBackground
   // 音量限制在 0~1，兼容旧版本没有该字段的设置
   const volume = Number(settings.value.volume)
   settings.value.volume = Number.isFinite(volume) ? Math.min(1, Math.max(0, volume)) : 1
@@ -236,8 +223,8 @@ function toggleMute() {
   updateSetting('muted', true)
 }
 loadSettings()
-// Android 版不提供本地音乐与下载管理，恢复到这两个标签时回落到最近播放
-if (IS_ANDROID && (listTab.value === 'local' || listTab.value === 'downloads')) {
+// Android 版不提供下载列表，恢复到这个标签时回落到最近播放
+if (IS_ANDROID && listTab.value === 'downloads') {
   listTab.value = 'temp'
   try {
     localStorage.setItem(LIST_TAB_KEY, 'temp')
@@ -296,7 +283,7 @@ function goHome() {
   resetToHome()
 }
 
-// 设置页没有对应的侧栏入口，进入时记住来源页，返回时回到原处
+// 设置入口在侧栏导航里（Android 无侧栏，用顶栏齿轮）；进入时记住来源页，返回时回到原处
 let settingsBack = 'search'
 function openSettings() {
   if (activeNav.value !== 'setting') settingsBack = activeNav.value
@@ -306,7 +293,7 @@ function closeSettings() {
   activeNav.value = settingsBack || 'search'
 }
 
-// 侧栏的四个列表入口：统一切到“我的列表”页并选中对应 tab
+// 侧栏的列表入口：统一切到“我的列表”页并选中对应 tab
 function openList(tab) {
   listTab.value = tab
   activeNav.value = 'favorite'
@@ -315,7 +302,7 @@ function openList(tab) {
   } catch (_) {}
 }
 
-// 云同步（WebDAV，坚果云等）：只备份界面数据，不含下载记录、本地音乐路径和第三方音源脚本
+// 云同步（WebDAV，坚果云等）：只备份界面数据，不含下载记录和第三方音源脚本
 const SYNC_KEYS = [FAVORITES_KEY, SETTINGS_KEY, SEARCH_HISTORY_KEY, TEMP_LIST_KEY, LAST_TRACK_KEY]
 // 固定使用坚果云，用户只需要决定文件夹名
 const SYNC_BASE = 'https://dav.jianguoyun.com/dav/'
@@ -506,76 +493,6 @@ async function restoreFromCloud() {
   }
 }
 
-// 本地音乐：列表持久化、导入与清空独立成 composable
-const { localTracks, localImportMode, missingPaths, importLocalMusic, importLocalFolder, checkLocalMissing, clearLocalTracks, removeLocalTrack, removeMissingTracks } = useLocalMusic(message => {
-  error.value = message
-})
-
-// 本地列表的搜索与排序只派生展示结果，不改动 localTracks 本身
-const localQuery = ref('')
-const localSort = ref('default')
-const localView = computed(() => {
-  const query = localQuery.value.trim().toLowerCase()
-  const list = query
-    ? localTracks.value.filter(item =>
-        [item.name, item.singer, item.albumName].some(value =>
-          String(value || '').toLowerCase().includes(query),
-        ),
-      )
-    : localTracks.value
-  if (localSort.value === 'default') return list
-  const sorted = list.slice()
-  if (localSort.value === 'duration') {
-    sorted.sort((a, b) => {
-      const left = intervalSeconds(a.interval)
-      const right = intervalSeconds(b.interval)
-      // 未知时长排到最后，不要因为 0 秒排在最前面
-      if (!left && !right) return 0
-      if (!left) return 1
-      if (!right) return -1
-      return left - right
-    })
-  } else {
-    const key = localSort.value === 'album' ? 'albumName' : localSort.value
-    sorted.sort((a, b) => String(a[key] || '').localeCompare(String(b[key] || ''), 'zh-CN'))
-  }
-  return sorted
-})
-
-// 缺失路径转成与本地曲目 id 一致的集合，供列表标记使用
-const localMissingIds = computed(() => new Set(missingPaths.value.map(path => `local:${path}`)))
-// 每次进入本地列表时检查一次，切走再回来会刷新失效状态
-const localVisible = computed(() => activeNav.value === 'favorite' && listTab.value === 'local')
-watch(localVisible, visible => {
-  if (visible) void checkLocalMissing()
-}, { immediate: true })
-
-// 文件夹导入的结果只在本地列表旁提示，不占用全局错误条
-const localResult = ref('')
-
-function clearLocalList() {
-  clearLocalTracks()
-  localQuery.value = ''
-  localSort.value = 'default'
-  localResult.value = ''
-}
-
-function removeMissingLocal() {
-  const count = removeMissingTracks()
-  if (count > 0) localResult.value = `已移除 ${count} 首缺失记录`
-}
-
-async function importLocalFolderWithResult() {
-  localResult.value = ''
-  const summary = await importLocalFolder()
-  if (!summary) return
-  const parts = [`新增 ${summary.added} 首`]
-  if (summary.duplicates) parts.push(`跳过 ${summary.duplicates} 首重复`)
-  if (summary.truncated) parts.push('文件较多，仅导入前 5000 首')
-  if (summary.saved === false) parts.push('曲库过大，未能保存，重启后会丢失')
-  localResult.value = `文件夹导入完成：${parts.join('，')}`
-}
-
 function onLyricEscape(event) {
   if (event.key !== 'Escape') return
   if (syncModalOpen.value) {
@@ -656,12 +573,8 @@ onMounted(() => {
   window.addEventListener('error', onWindowError)
   window.addEventListener('storage-write-failed', onStorageWriteFailed)
   getCurrentWindow().setTheme('dark').catch(() => {})
-  listen('download-progress', event => {
-    onDownloadProgress(event.payload || {})
-  }).then(fn => { unlistenDownload = fn }).catch(() => {})
 })
 
-let unlistenDownload = null
 const syncDialogRef = ref(null)
 function onDialogClick(event) {
   if (event.target !== event.currentTarget) return
@@ -721,11 +634,6 @@ const {
   getActiveId: () => activeId.value,
   getDefaultList: () => tracks.value,
   onPlayed: track => addRecentTrack(track),
-  onSkip: (track, seconds) => noteGuessSkip(track, seconds),
-  onComplete: track => noteGuessLike(track),
-  onQueueEnd: () => fillGuessQueue(),
-  isGuessQueue: list => isGuessQueueList(list),
-  clearGuessQueue: () => clearGuessQueueState(),
 })
 
 // Android 原生桥：播放时启动前台服务（保活 + 通知栏），暂停时停止。
@@ -770,28 +678,27 @@ if (IS_ANDROID) {
   )
 }
 
-// 下载队列（并发控制、进度、持久化）独立成 composable
+// 下载：保存到系统音乐目录并记录路径，记录列表同时用于在应用内播放已下载歌曲
 const {
   downloads,
-  downloadStatusText,
   downloadStateOf,
   downloadTrack,
   playDownload,
-  cancelDownload,
-  retryDownload,
   removeDownload,
   clearDownloads,
-  onDownloadProgress,
 } = useDownloads({
   resolveTrackUrl,
   fetchExtras,
   extras,
   playTrack,
+  onError: message => {
+    error.value = message
+  },
 })
 
-// 下载完成的任务：在系统文件管理器中定位文件
+// 下载完成的记录：在系统文件管理器中定位文件
 function revealDownload(item) {
-  if (item.status !== 'done' || !item.path) return
+  if (!item?.path) return
   invoke('reveal_path', { path: item.path }).catch(e => {
     error.value = '打开文件位置失败：' + friendlyError(e)
   })
@@ -822,42 +729,6 @@ const {
   search: () => search(),
 })
 
-// 私人FM（推荐队列、封面拼贴）独立成 composable
-const {
-  guessing,
-  guessQueue,
-  setGuessQueue,
-  isGuessQueue: isGuessQueueList,
-  clearGuessQueue: clearGuessQueueState,
-  guessCovers,
-  FALLBACK_COVERS,
-  inGuessQueue,
-  onGuessClick,
-  prefetchGuessQueue,
-  noteGuessSkip,
-  noteGuessLike,
-  fillGuessQueue,
-  loadGuessCovers,
-  onGuessCoverError,
-} = useGuess({
-  favorites,
-  tempList,
-  play,
-  togglePlay,
-  current,
-  extras,
-  error,
-  findKwFallback,
-  resolveTrackUrl,
-  playingList,
-  currentIndex,
-})
-
-// 播放列表换成新数组时（起播、下一首播放等），把私人FM 标记同步到新数组上
-watch(playingList, next => {
-  if (guessQueue.value) setGuessQueue(next)
-})
-
 // 搜索与分页独立成 composable
 const {
   tracks,
@@ -871,6 +742,7 @@ const {
   gotoPage,
   resetToHome,
   cancelSearch,
+  getSearchToken,
 } = useSearch({
 
   keyword,
@@ -879,7 +751,6 @@ const {
   hotWords,
   addSearchHistory,
   loadHotWords,
-  loadGuessCovers,
 })
 
 // 侧栏点击：退出全屏歌词，窄屏下同时收起抽屉
@@ -957,9 +828,12 @@ async function openAlbum(track) {
   }
   // 先取消在途的搜索与翻页，避免它们回来后覆盖专辑曲目、留下错误的来源标注
   cancelSearch()
+  // 记下序号：等待专辑接口期间用户发起新搜索时，丢弃过期的专辑结果
+  const token = getSearchToken()
   error.value = ''
   try {
     const list = await invoke('album_songs', { albumId })
+    if (token !== getSearchToken()) return
     if (!list.length) {
       error.value = '这张专辑暂时取不到曲目'
       return
@@ -972,6 +846,7 @@ async function openAlbum(track) {
     platformLabel.value = `专辑 · ${albumName || ''}`
     document.querySelector('.content .results')?.scrollTo({ top: 0 })
   } catch (e) {
+    if (token !== getSearchToken()) return
     error.value = friendlyError(e, '打开专辑失败')
   }
 }
@@ -980,134 +855,6 @@ async function openAlbum(track) {
 watch(loading, value => {
   if (value) albumView.value = ''
 })
-
-// macOS 菜单栏歌词：只显示当前这一行；暂停时 currentLyricLine 不变，标题会停在暂停的那一句
-let trayTitle = ''
-function setTrayTitle(text) {
-  const title = [...String(text || '')].slice(0, 36).join('')
-  if (title === trayTitle) return
-  trayTitle = title
-  void invoke('set_tray_title', { title }).catch(() => {})
-}
-// 无时间轴的纯文本歌词不放进菜单栏，避免只显示被截断的整段文字
-function trayLine() {
-  return lyricLines.value.length ? currentLyricLine.value?.text || '' : ''
-}
-// 开关关闭时同时隐藏菜单栏图标，避免只留一个空图标
-watch(
-  () => settings.value.trayLyric,
-  enabled => {
-    void invoke('set_tray_visible', { visible: enabled }).catch(() => {})
-    if (enabled) setTrayTitle(trayLine() || displayTrack.value?.name || '')
-    else setTrayTitle('')
-  },
-  { immediate: true },
-)
-watch(
-  [() => currentLyricLine.value?.text, () => displayTrack.value?.name],
-  () => {
-    if (!settings.value.trayLyric) return
-    setTrayTitle(trayLine() || displayTrack.value?.name || '')
-  },
-  { immediate: true },
-)
-
-// 封面动态背景：按封面 URL 缓存颜色，快速切歌时丢弃过期结果
-const DEFAULT_BG = '#1a1c22'
-const COVER_COLOR_KEY = 'any-music-cover-colors-v6'
-const bgColor = ref(DEFAULT_BG)
-// 顶栏/侧栏/底栏共用封面色，转成 rgb 供 rgba() 使用
-const bgRgb = computed(() => {
-  const match = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(bgColor.value)
-  if (!match) return '26, 28, 34'
-  return match.slice(1).map(part => parseInt(part, 16)).join(', ')
-})
-const bgColorCache = new Map()
-let bgColorSeq = 0
-let bgColorTimer = 0
-// 空白态私人FM的预生成延时
-let guessPrefetchTimer = 0
-
-// 颜色缓存持久化，重启后同一封面不再重复下载取色
-try {
-  // 取色算法已调整（中心加权、避开品牌色），旧缓存作废
-  localStorage.removeItem('any-music-cover-colors')
-  localStorage.removeItem('any-music-cover-colors-v2')
-  localStorage.removeItem('any-music-cover-colors-v3')
-  localStorage.removeItem('any-music-cover-colors-v4')
-  localStorage.removeItem('any-music-cover-colors-v5')
-  const saved = JSON.parse(localStorage.getItem(COVER_COLOR_KEY) || '{}')
-  if (saved && typeof saved === 'object') {
-    for (const [url, color] of Object.entries(saved)) {
-      if (bgColorCache.size >= 100) break
-      if (typeof url === 'string' && /^#[0-9a-f]{6}$/i.test(String(color))) {
-        bgColorCache.set(url, String(color))
-      }
-    }
-  }
-} catch (_) {}
-
-function saveCoverColors() {
-  saveJson(COVER_COLOR_KEY, Object.fromEntries(bgColorCache))
-}
-
-async function loadCoverColor(cover, cacheable, seq) {
-  try {
-    const color = await invoke('cover_color', { url: cover })
-    if (seq !== bgColorSeq || !/^#[0-9a-f]{6}$/i.test(color)) return
-    if (cacheable) {
-      if (bgColorCache.size >= 100) bgColorCache.delete(bgColorCache.keys().next().value)
-      bgColorCache.set(cover, color)
-      saveCoverColors()
-    }
-    bgColor.value = color
-  } catch (_) {}
-}
-
-let bgColorPending = false
-
-function applyCoverBackground() {
-  clearTimeout(bgColorTimer)
-  const track = displayTrack.value
-  const cover = currentCover.value
-  // 取不到封面或取色失败都不动，保留当前背景
-  if (!track || !cover) return
-  const seq = ++bgColorSeq
-  // 本地音乐封面是超长 data URL，不放进缓存，避免占满 localStorage
-  const cacheable = !cover.startsWith('data:')
-  const cached = cacheable ? bgColorCache.get(cover) : ''
-  if (cached) {
-    bgColor.value = cached
-    return
-  }
-  // 连续切歌时只处理最后一首，避免无效的下载和取色
-  bgColorTimer = setTimeout(() => {
-    if (seq !== bgColorSeq) return
-    // 窗口不可见时不取色，等重新可见再由 onVisibilityChange 补一次
-    if (document.hidden) {
-      bgColorPending = true
-      return
-    }
-    void loadCoverColor(cover, cacheable, seq)
-  }, 200)
-}
-
-watch(
-  [
-    currentCover,
-    () => displayTrack.value?.id,
-  ],
-  applyCoverBackground,
-  { immediate: true },
-)
-
-// 窗口不可见（最小化/托盘）时先不取色，等重新可见再补一次，避免无人观看时白下载封面
-function onVisibilityChange() {
-  if (document.hidden || !bgColorPending) return
-  bgColorPending = false
-  applyCoverBackground()
-}
-document.addEventListener('visibilitychange', onVisibilityChange)
 
 // 歌曲右键菜单：下一首播放 / 喜欢 / 下载
 const ctxMenu = ref(null)
@@ -1161,25 +908,8 @@ function ctxDownload() {
   closeCtxMenu()
   if (track) downloadTrack(track)
 }
-function ctxRemoveLocal() {
-  const track = ctxMenu.value?.track
-  closeCtxMenu()
-  if (track) removeLocalTrack(track)
-}
-
 // 切换左侧列表时回到顶部，避免沿用上一个列表的滚动位置
 watch(listTab, () => nextTick(() => myListMain.value?.scrollTo({ top: 0 })))
-
-async function findKwFallback(track) {
-  const keyword = `${track.name} ${track.singer || ''}`.trim()
-  if (!keyword) return null
-  try {
-    const list = await invoke('search_music', { keyword, limit: 10 })
-    return pickFallbackTrack(list, track)
-  } catch (_) {
-    return null
-  }
-}
 
 // 音源沙箱：先监听 Rust 下发的脚本，再启动 Worker，
 // 否则 Worker 就绪后立刻要执行的音源脚本可能在监听建立前丢掉
@@ -1228,21 +958,17 @@ function handleAndroidBack() {
 }
 
 onBeforeUnmount(() => {
-  clearTimeout(bgColorTimer)
-  clearTimeout(guessPrefetchTimer)
   clearTimeout(queuedMarkTimer)
   window.removeEventListener('keydown', onLyricEscape)
   window.removeEventListener('keydown', onGlobalKeydown)
   window.removeEventListener('contextmenu', onAppContextMenu)
   window.removeEventListener('click', closeCtxMenu)
   window.removeEventListener('resize', closeCtxMenu)
-  document.removeEventListener('visibilitychange', onVisibilityChange)
   window.removeEventListener('blur', closeCtxMenu)
   window.removeEventListener('scroll', closeCtxMenu, true)
   window.removeEventListener('unhandledrejection', onUnhandledRejection)
   window.removeEventListener('error', onWindowError)
   window.removeEventListener('storage-write-failed', onStorageWriteFailed)
-  if (unlistenDownload) unlistenDownload()
   if (unlistenSourceEval) unlistenSourceEval()
   delete window.__androidBack
   delete window.__androidMediaCommand
@@ -1265,13 +991,8 @@ onMounted(async () => {
     }
   } catch (_) {}
   void loadHotWords()
-  void loadGuessCovers()
   // 预热 B站会话，避免首次兜底时额外等待 Cookie 与密钥初始化
   void invoke('warm_bili').catch(() => {})
-  // 空白态提前生成私人FM队列，点击播放时省去挑选等待
-  guessPrefetchTimer = setTimeout(() => {
-    if (activeNav.value === 'search' && !searched.value) prefetchGuessQueue()
-  }, 1500)
   try {
     await loadSources()
     // 静默检查在线音源更新，结果只显示为列表里的“可更新”标识
@@ -1284,7 +1005,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="app" :class="{ 'nav-open': navOpen, 'is-android': IS_ANDROID }" :style="{ '--bg-color': bgColor, '--bg-rgb': bgRgb }">
+  <div class="app" :class="{ 'nav-open': navOpen, 'is-android': IS_ANDROID }">
     <!-- 侧栏 / 播放条图标 sprite；音量、播放模式取自 Lucide（ISC 许可，lucide.dev） -->
     <svg class="svg-sprite" aria-hidden="true" focusable="false">
       <defs>
@@ -1329,9 +1050,6 @@ onMounted(async () => {
           <path d="m16.5 14.5 5-5" />
           <path d="m16.5 9.5 5 5" />
         </g>
-        <g id="icon-play" fill="currentColor" stroke="currentColor" stroke-width="1" stroke-linejoin="round">
-          <path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" />
-        </g>
         <!-- 底栏控制键：纯线性描边风格 -->
         <g id="icon-prev-line" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
           <path d="M17.971 4.285A2 2 0 0 1 21 6v12a2 2 0 0 1-3.029 1.715l-9.997-5.998a2 2 0 0 1-.003-3.432z" />
@@ -1350,9 +1068,6 @@ onMounted(async () => {
         </g>
         <g id="icon-heart-solid" fill="currentColor" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
           <path d="M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5" />
-        </g>
-        <g id="icon-check-true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M20 6 9 17l-5-5" />
         </g>
         <g id="icon-delete" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
           <path d="M10 11v6" />
@@ -1394,6 +1109,7 @@ onMounted(async () => {
       :list-tab="listTab"
       @search="openSearch"
       @list="openList"
+      @settings="openSettings"
       @dismiss="onSidebarDismiss"
     />
 
@@ -1415,31 +1131,6 @@ onMounted(async () => {
       <main class="content" :class="{ 'content-fixed': activeNav === 'favorite' || (activeNav === 'search' && !searched) }">
         <template v-if="activeNav === 'search'">
           <div v-if="!searched" class="blank-view">
-            <div class="guess-title">{{ guessing ? '正在挑选…' : '私人FM' }}</div>
-            <button
-              class="guess-card"
-              :class="{ 'is-active': inGuessQueue }"
-              type="button"
-              :disabled="guessing"
-              :aria-label="inGuessQueue ? '正在播放私人FM' : '播放私人FM'"
-              @click="onGuessClick"
-            >
-              <span class="guess-covers" aria-hidden="true">
-                <span v-for="(fallback, index) in FALLBACK_COVERS" :key="index" class="guess-tile">
-                  <img class="guess-fallback" :src="fallback" alt="" />
-                  <img v-if="guessCovers[index]" :key="guessCovers[index]" :src="guessCovers[index]" alt="" @error="onGuessCoverError" />
-                </span>
-              </span>
-              <span v-if="inGuessQueue" class="guess-playing" aria-label="正在播放">
-                <span class="guess-playing-pill">
-                  <span class="guess-bars"><i></i><i></i><i></i></span>
-                  <span>正在播放</span>
-                </span>
-              </span>
-              <span v-else class="guess-play">
-                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-play" /></svg>
-              </span>
-            </button>
             <div v-if="hotWords.length || searchHistory.length" class="blank-scroll">
               <dl v-if="hotWords.length" class="blank-group">
                 <dt class="blank-title"><span>热门搜索</span></dt>
@@ -1553,92 +1244,29 @@ onMounted(async () => {
                 </div>
               </template>
 
-              <template v-else-if="listTab === 'local'">
-                <div class="temp-toolbar local-toolbar">
-                  <div v-if="localTracks.length" class="local-tools">
-                    <input v-model="localQuery" class="lx-input local-search" type="search" placeholder="搜索歌名、歌手或专辑" />
-                    <select v-model="localSort" class="lx-input local-sort" aria-label="本地列表排序">
-                      <option value="default">默认顺序</option>
-                      <option value="name">按歌名</option>
-                      <option value="singer">按歌手</option>
-                      <option value="album">按专辑</option>
-                      <option value="duration">按时长</option>
-                    </select>
-                  </div>
-                  <span class="local-count">共 {{ localTracks.length }} 首<span v-if="localQuery.trim()" class="search-source">· 匹配 {{ localView.length }} 首</span></span>
-                  <span v-if="missingPaths.length" class="local-missing">缺失 {{ missingPaths.length }} 首<button type="button" class="lx-text-btn local-missing-clear" title="只移除列表记录，不删除磁盘文件" @click="removeMissingLocal">移除缺失</button></span>
-                  <div class="temp-actions">
-                    <button type="button" class="lx-btn" :disabled="!!localImportMode" @click="importLocalMusic">{{ localImportMode === 'file' ? '导入中…' : '导入文件' }}</button>
-                    <button type="button" class="lx-btn" :disabled="!!localImportMode" @click="importLocalFolderWithResult">{{ localImportMode === 'folder' ? '导入中…' : '导入文件夹' }}</button>
-                    <button v-if="localView.length" type="button" class="lx-btn" @click="play(0, localView)">播放全部</button>
-                    <button v-if="localTracks.length" type="button" class="lx-text-btn temp-clear" @click="clearLocalList">清空列表</button>
-                  </div>
-                </div>
-                <p v-if="localResult" class="source-result">{{ localResult }}</p>
-                <div v-if="!localTracks.length" class="empty">
-                  <div class="empty-icon">♪</div>
-                  <h2>暂无本地音乐</h2>
-                  <p>点上方「导入文件」选择音频，或「导入文件夹」递归导入整个目录。</p>
-                </div>
-                <div v-else-if="!localView.length" class="empty">
-                  <div class="empty-icon">♪</div>
-                  <h2>没有匹配的歌曲</h2>
-                  <p>换个关键词试试。</p>
-                </div>
-                <div v-else class="song-list">
-                  <SongList
-                    :tracks="localView"
-                    :current="current"
-                    :missing="localMissingIds"
-                    @play="playTrack"
-                    @menu="openCtxMenu"
-                  />
-                </div>
-              </template>
               <template v-else-if="listTab === 'downloads'">
                 <div v-if="downloads.length" class="temp-toolbar">
-                  <span>共 {{ downloads.length }} 个任务</span>
+                  <span>共 {{ downloads.length }} 首</span>
                   <button type="button" class="lx-text-btn temp-clear" @click="clearDownloads">清空记录</button>
                 </div>
                 <div v-if="!downloads.length" class="empty">
                   <div class="empty-icon">⇩</div>
-                  <h2>暂无下载任务</h2>
-                  <p>在歌曲上右键选择「下载」即可保存。</p>
+                  <h2>暂无已下载歌曲</h2>
+                  <p>在歌曲上右键选择「下载」即可保存，下载完成后可在这里播放。</p>
                 </div>
                 <ul v-else class="download-list">
                   <li
                     v-for="item in downloads"
-                    :key="item.id"
-                    class="download-item"
-                    :class="{ playable: item.status === 'done' && item.path }"
+                    :key="`${item.source}:${item.id}`"
+                    class="download-item playable"
                     @dblclick="playDownload(item)"
                   >
                     <div class="download-info">
                       <div class="download-name">{{ item.name }}</div>
                       <div class="download-meta">{{ item.singer }}<template v-if="item.albumName"> · {{ item.albumName }}</template><template v-if="item.interval"> · {{ item.interval }}</template></div>
                     </div>
-                    <div class="download-state">
-                      <div class="download-bar">
-                        <span :class="{ done: item.status === 'done', error: item.status === 'error' }" :style="{ width: `${item.status === 'done' ? 100 : item.progress || 0}%` }" />
-                      </div>
-                      <span class="download-text" :class="{ error: item.status === 'error' }">{{ downloadStatusText(item) }}</span>
-                    </div>
                     <button
-                      v-if="item.status === 'error' && item.source"
-                      class="download-action"
-                      type="button"
-                      @click.stop="retryDownload(item)"
-                      @dblclick.stop
-                    >重试</button>
-                    <button
-                      v-else-if="item.status === 'waiting' || item.status === 'downloading'"
-                      class="download-action"
-                      type="button"
-                      @click.stop="cancelDownload(item)"
-                      @dblclick.stop
-                    >取消</button>
-                    <button
-                      v-if="item.status === 'done' && item.path"
+                      v-if="item.path"
                       class="download-reveal"
                       type="button"
                       aria-label="打开文件位置"
@@ -1668,10 +1296,8 @@ onMounted(async () => {
           :app-version="appVersion"
           :source="sourceView"
           :source-actions="sourceActions"
-          :settings="settings"
           :sync-status="syncStatus"
           :syncing="syncing"
-          :update-setting="updateSetting"
           :sync-config-ready="syncConfigReady"
           :sync-url="syncUrl"
           :backup-to-cloud="backupToCloud"
@@ -1708,13 +1334,6 @@ onMounted(async () => {
     />
 
     <div v-if="lyricFull && displayTrack" class="lyric-stage" data-tauri-drag-region>
-      <div class="lyric-stage-top">
-        <button type="button" class="lyric-stage-collapse" aria-label="收起歌词" @click="lyricFull = false">
-          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
-        </button>
-      </div>
       <div class="lyric-stage-main">
         <div class="disc" :class="{ spinning: isPlaying }">
           <img
@@ -1722,6 +1341,7 @@ onMounted(async () => {
             class="disc-cover"
             :src="currentCover"
             alt=""
+            decoding="async"
             referrerpolicy="no-referrer"
             @error="onCoverError(displayTrack, currentCover)"
           />
@@ -1764,7 +1384,7 @@ onMounted(async () => {
           <input v-model="syncDraft.password" class="lx-input" type="password" placeholder="应用密码" autocomplete="current-password" />
         </div>
         <p class="hint">应用密码在坚果云「账户信息 → 安全选项 → 第三方应用管理」生成。</p>
-        <p class="hint">备份喜欢的音乐、设置、历史搜索、最近播放和上次播放；不含下载记录、本地音乐和第三方音源脚本。</p>
+        <p class="hint">备份喜欢的音乐、设置、历史搜索、最近播放和上次播放；不含下载记录和第三方音源脚本。</p>
         <p v-if="syncStatus" class="source-result">{{ syncStatus }}</p>
         <div class="online-footer">
           <button class="lx-btn" type="button" :disabled="syncing" @click="testSync">测试连接</button>
@@ -1787,7 +1407,6 @@ onMounted(async () => {
       >下一首播放</button>
       <button type="button" @click="ctxToggleFavorite">{{ isFavorite(ctxMenu.track) ? '取消喜欢' : '喜欢' }}</button>
       <button type="button" @click="ctxSearch">搜索这首歌</button>
-      <button v-if="ctxMenu.track.source === 'local'" type="button" @click="ctxRemoveLocal">从本地列表移除</button>
       <button
         v-if="!IS_ANDROID && downloadStateOf(ctxMenu.track) !== 'hidden'"
         type="button"

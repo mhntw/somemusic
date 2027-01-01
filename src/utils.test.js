@@ -4,11 +4,7 @@ import {
   formatTime,
   friendlyError,
   resolvedKey,
-  guessTrackKey,
   sourceLabelOf,
-  shuffleList,
-  shuffleBySeed,
-  daySeed,
   pickExt,
   downloadFileName,
   pickQuality,
@@ -17,7 +13,6 @@ import {
   normalizeMusicUrl,
   pruneCache,
   createTtlCache,
-  mergeLocalTracks,
   nextQueueIndex,
   nextSequentialIndex,
   normalizeStoredTrack,
@@ -56,11 +51,9 @@ test('formatTime 处理正常与异常输入', () => {
   assert.equal(formatTime(Number.POSITIVE_INFINITY), '0:00')
 })
 
-test('resolvedKey / guessTrackKey 生成稳定键', () => {
+test('resolvedKey 生成稳定键', () => {
   assert.equal(resolvedKey({ source: 'kw', id: '123' }), 'kw:123')
   assert.equal(resolvedKey(null), 'kw:')
-  assert.equal(guessTrackKey({ source: 'bili', id: 'abc' }), 'bili:abc')
-  assert.equal(guessTrackKey(undefined), ':')
 })
 
 test('sourceLabelOf 收敛播放来源', () => {
@@ -70,29 +63,6 @@ test('sourceLabelOf 收敛播放来源', () => {
   assert.equal(sourceLabelOf('音源 星海'), 'LX')
   assert.equal(sourceLabelOf(''), '')
   assert.equal(sourceLabelOf('未知来源'), '')
-})
-
-test('shuffleList 返回打乱后的新数组且不修改原数组', () => {
-  const source = [1, 2, 3, 4, 5]
-  const result = shuffleList(source)
-  assert.notEqual(result, source)
-  assert.deepEqual(source, [1, 2, 3, 4, 5])
-  assert.deepEqual(result.slice().sort(), [1, 2, 3, 4, 5])
-})
-
-test('shuffleBySeed 同种子结果稳定且不打乱原数组', () => {
-  const source = [1, 2, 3, 4, 5, 6, 7, 8]
-  const first = shuffleBySeed(source, 20261216)
-  assert.deepEqual(shuffleBySeed(source, 20261216), first)
-  assert.deepEqual(source, [1, 2, 3, 4, 5, 6, 7, 8])
-  assert.deepEqual(first.slice().sort((a, b) => a - b), source)
-  // 换一天通常会得到不同顺序
-  assert.notDeepEqual(shuffleBySeed(source, 20261217), first)
-})
-
-test('daySeed 按本地年月日生成整数', () => {
-  assert.equal(daySeed(new Date(2026, 11, 16)), 20261216)
-  assert.equal(daySeed(new Date(2027, 0, 1)), 20270101)
 })
 
 test('pickExt 按来源和链接推断扩展名', () => {
@@ -116,22 +86,6 @@ test('downloadFileName 清理 Windows 非法字符和结尾空格', () => {
     downloadFileName({ name: 'A/B:C*D?', singer: '歌手 ', source: 'kw' }, 'https://a/1.mp3'),
     'A_B_C_D_ - 歌手.mp3',
   )
-})
-
-test('mergeLocalTracks 按路径去重并标记来源', () => {
-  const existing = [{ path: '/a.mp3', name: 'A' }]
-  const loaded = [
-    { path: '/a.mp3', name: 'A重复' },
-    { path: '/b.flac', name: 'B' },
-    { path: '/b.flac', name: 'B重复' },
-    { name: '无路径' },
-  ]
-  const merged = mergeLocalTracks(existing, loaded)
-  assert.deepEqual(merged, [
-    { path: '/a.mp3', name: 'A' },
-    { path: '/b.flac', name: 'B', source: 'local' },
-  ])
-  assert.equal(existing.length, 1)
 })
 
 test('pickQuality 按支持档位从高到低选择', () => {
